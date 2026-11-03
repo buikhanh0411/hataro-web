@@ -7,12 +7,12 @@ const TOTAL_LEDS = COLS * ROWS; // 80 cells
 export function useLedMatrix() {
   const [activeWhite, setActiveWhite] = useState<Set<number>>(new Set());
   const [activeRed, setActiveRed] = useState<Set<number>>(new Set());
-  const [isVirusRunning, setIsVirusRunning] = useState<boolean>(false);
+  const [activeMode, setActiveMode] = useState<'idle' | 'virus' | 'conway'>('idle');
 
   const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
-  const virusIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loopIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Hover light trail (mượt và tự tắt sau 300ms)
+  // Hover light trail
   const handleHover = useCallback((index: number) => {
     setActiveWhite((prev) => {
       const next = new Set(prev);
@@ -35,54 +35,113 @@ export function useLedMatrix() {
     timersRef.current.set(index, timer);
   }, []);
 
-  // Lấy các ô lân cận (4 hướng: Trên, Dưới, Trái, Phải)
-  const getNeighbors = (idx: number): number[] => {
+  // Lấy 8 ô lân cận (Moore neighborhood) cho Conway's Game of Life (với toroidal wrap)
+  const getConwayNeighbors = (idx: number): number[] => {
     const r = Math.floor(idx / COLS);
     const c = idx % COLS;
     const neighbors: number[] = [];
-    if (r > 0) neighbors.push(idx - COLS); // Up
-    if (r < ROWS - 1) neighbors.push(idx + COLS); // Down
-    if (c > 0) neighbors.push(idx - 1); // Left
-    if (c < COLS - 1) neighbors.push(idx + 1); // Right
+
+    for (let dr of [-1, 0, 1]) {
+      for (let dc of [-1, 0, 1]) {
+        if (dr === 0 && dc === 0) continue;
+        const nr = (r + dr + ROWS) % ROWS;
+        const nc = (c + dc + COLS) % COLS;
+        neighbors.push(nr * COLS + nc);
+      }
+    }
     return neighbors;
   };
 
-  // Click vào ô: Nếu đang rảnh thì kích hoạt lây lan Virus F0 từ đúng ô đó!
-  const handleClick = useCallback((index: number) => {
-    // Bắt đầu lây lan virus từ ô được click
-    startVirusOutbreak(index);
+  // Lấy 4 ô lân cận cho Virus
+  const getVirusNeighbors = (idx: number): number[] => {
+    const r = Math.floor(idx / COLS);
+    const c = idx % COLS;
+    const neighbors: number[] = [];
+    if (r > 0) neighbors.push(idx - COLS);
+    if (r < ROWS - 1) neighbors.push(idx + COLS);
+    if (c > 0) neighbors.push(idx - 1);
+    if (c < COLS - 1) neighbors.push(idx + 1);
+    return neighbors;
+  };
+
+  // Dọn dẹp các vòng lặp đang chạy
+  const stopLoop = () => {
+    if (loopIntervalRef.current) {
+      clearInterval(loopIntervalRef.current);
+      loopIntervalRef.current = null;
+    }
+  };
+
+  // 1. CONWAY'S GAME OF LIFE (Trò chơi cuộc sống của Conway)
+  const startConwayLife = useCallback(() => {
+    stopLoop();
+    setActiveMode('conway');
+
+    // Gieo mầm sự sống ngẫu nhiên (hoặc nếu chưa có tế bào nào)
+    let currentCells = new Set<number>();
+    for (let i = 0; i < TOTAL_LEDS; i++) {
+      if (Math.random() < 0.35) {
+        currentCells.add(i);
+      }
+    }
+    setActiveRed(new Set(currentCells));
+
+    // Vòng lặp tiến hóa từng thế hệ (160ms/generation - mượt mà, không giật lag)
+    loopIntervalRef.current = setInterval(() => {
+      const nextGen = new Set<number>();
+
+      for (let i = 0; i < TOTAL_LEDS; i++) {
+        const neighbors = getConwayNeighbors(i);
+        const aliveNeighbors = neighbors.filter((n) => currentCells.has(n)).length;
+        const isAlive = currentCells.has(i);
+
+        // Quy luật của Conway:
+        // 1. Tế bào sống có 2 hoặc 3 hàng xóm sống -> Tiếp tục sống
+        // 2. Tế bào chết có đúng 3 hàng xóm sống -> Tái sinh sự sống mới
+        if (isAlive && (aliveNeighbors === 2 || aliveNeighbors === 3)) {
+          nextGen.add(i);
+        } else if (!isAlive && aliveNeighbors === 3) {
+          nextGen.add(i);
+        }
+      }
+
+      // Nếu tất cả tế bào chết hoặc đứng yên, tự động tái gieo mầm
+      if (nextGen.size === 0 || nextGen.size === currentCells.size) {
+        for (let i = 0; i < TOTAL_LEDS; i++) {
+          if (Math.random() < 0.3) nextGen.add(i);
+        }
+      }
+
+      currentCells = nextGen;
+      setActiveRed(new Set(currentCells));
+    }, 160);
   }, []);
 
-  // Thuật toán lây lan Virus (Contagion Propagation) - Siêu nhẹ, 60fps cho máy yếu
+  // 2. VIRUS OUTBREAK
   const startVirusOutbreak = useCallback((startIdx?: number) => {
-    if (virusIntervalRef.current) {
-      clearInterval(virusIntervalRef.current);
-    }
+    stopLoop();
+    setActiveMode('virus');
 
-    setIsVirusRunning(true);
     const origin = startIdx ?? Math.floor(Math.random() * TOTAL_LEDS);
-    
     let infected = new Set<number>([origin]);
     let activeFrontier = [origin];
     const visited = new Set<number>([origin]);
 
-    // Đánh dấu ô F0
     setActiveRed(new Set([origin]));
 
-    virusIntervalRef.current = setInterval(() => {
+    loopIntervalRef.current = setInterval(() => {
       if (activeFrontier.length === 0 || visited.size >= TOTAL_LEDS) {
-        if (virusIntervalRef.current) clearInterval(virusIntervalRef.current);
-        setIsVirusRunning(false);
+        stopLoop();
+        setActiveMode('idle');
         return;
       }
 
       const nextFrontier: number[] = [];
 
       for (const curr of activeFrontier) {
-        const neighbors = getNeighbors(curr);
+        const neighbors = getVirusNeighbors(curr);
         for (const n of neighbors) {
           if (!visited.has(n)) {
-            // Xác suất lây lan 75% tạo đường lan ngẫu nhiên tự nhiên
             if (Math.random() < 0.75) {
               visited.add(n);
               infected.add(n);
@@ -92,18 +151,29 @@ export function useLedMatrix() {
         }
       }
 
-      // Cập nhật các ô đang lây lan
       setActiveRed(new Set(infected));
       activeFrontier = nextFrontier;
 
-      // Hiệu ứng chớp sáng ở đầu ngọn sóng lây lan
       setActiveWhite(new Set(nextFrontier));
-      setTimeout(() => setActiveWhite(new Set()), 120);
-
-    }, 85); // 85ms mỗi bước lan -> cực kỳ mượt và tự nhiên
+      setTimeout(() => setActiveWhite(new Set()), 100);
+    }, 85);
   }, []);
 
-  // Nút Shockwave sóng quét
+  // Click vào ô: Bật/tắt tế bào hoặc làm F0
+  const handleClick = useCallback((index: number) => {
+    if (activeMode === 'conway') {
+      setActiveRed((prev) => {
+        const next = new Set(prev);
+        if (next.has(index)) next.delete(index);
+        else next.add(index);
+        return next;
+      });
+    } else {
+      startVirusOutbreak(index);
+    }
+  }, [activeMode, startVirusOutbreak]);
+
+  // Nút Pulse
   const triggerPulse = useCallback(() => {
     for (let c = 0; c < COLS; c++) {
       setTimeout(() => {
@@ -126,24 +196,22 @@ export function useLedMatrix() {
   }, []);
 
   const clear = useCallback(() => {
-    if (virusIntervalRef.current) {
-      clearInterval(virusIntervalRef.current);
-      virusIntervalRef.current = null;
-    }
+    stopLoop();
     timersRef.current.forEach((t) => clearTimeout(t));
     timersRef.current.clear();
     setActiveWhite(new Set());
     setActiveRed(new Set());
-    setIsVirusRunning(false);
+    setActiveMode('idle');
   }, []);
 
   return {
     totalLeds: TOTAL_LEDS,
     activeWhite,
     activeRed,
-    isVirusRunning,
+    activeMode,
     handleHover,
     handleClick,
+    startConwayLife,
     startVirusOutbreak,
     triggerPulse,
     clear,

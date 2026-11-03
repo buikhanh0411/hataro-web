@@ -10,7 +10,14 @@ import { Footer } from './components/footer/Footer';
 import { PROJECTS as DEFAULT_PROJECTS } from './data/projects';
 import { LOGS as DEFAULT_LOGS } from './data/logs';
 
-const API_BASE_URL = 'http://127.0.0.1:8000';
+const getApiBaseUrl = () => {
+  if (typeof window !== 'undefined' && window.location.hostname) {
+    return `http://${window.location.hostname}:8000`;
+  }
+  return 'http://127.0.0.1:8000';
+};
+
+const API_BASE_URL = getApiBaseUrl();
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('showcase');

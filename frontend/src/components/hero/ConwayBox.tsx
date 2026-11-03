@@ -1,6 +1,7 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { ExternalLink, X, Image as ImageIcon } from 'lucide-react';
+import { ExternalLink, X, Terminal } from 'lucide-react';
+import { ASCII_LOGO } from '../../data/asciiLogo';
 
 const GRID_SIZE = 36; // 36 x 36
 const CELL_SIZE = 10; // 360px x 360px
@@ -288,7 +289,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     };
   }, [redirectTarget, onCancelRedirect]);
 
-  // Click vào khung để bật/tắt hiển thị ảnh logo
+  // Click vào khung để bật/tắt hiển thị ASCII logo
   const handleToggleLogo = () => {
     if (!redirectTarget) {
       setShowLogo((prev) => !prev);
@@ -302,26 +303,24 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       <div
         onClick={handleToggleLogo}
         className="w-full text-center text-xs tracking-widest text-[#dbdbdb] font-mono select-none cursor-pointer hover:text-[#39a0ed] transition-colors"
-        title="Bấm để bật/tắt ảnh logo"
+        title="Bấm để bật/tắt ASCII Art"
       >
         notthing :))
       </div>
 
-      {/* HỘP VUÔNG: Click vào khung để hiện ảnh logo hoặc xem Conway */}
+      {/* HỘP VUÔNG: Click vào khung để hiện ASCII logo hoặc xem Conway */}
       <div
         onClick={handleToggleLogo}
         className="relative rounded-xl border-2 border-[#3a4a5b] hover:border-[#39a0ed] p-1 bg-[#121921] shadow-inner cursor-pointer transition-colors group"
-        title="Click vào khung để xem ảnh logo"
+        title="Click vào khung để xem ASCII Art"
       >
-        {/* Nếu đang bật ảnh logo */}
+        {/* Nếu đang bật ASCII logo */}
         {showLogo ? (
-          <div className="relative w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] flex items-center justify-center overflow-hidden rounded-lg bg-black">
-            <img
-              src="/logo.jpg"
-              alt="Logo"
-              className="w-full h-full object-cover rounded-lg animate-fade-in"
-            />
-            <div className="absolute bottom-2 px-2.5 py-1 rounded-full bg-black/75 border border-[#3a4a5b] text-[10px] text-white backdrop-blur">
+          <div className="relative w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] flex items-center justify-center overflow-hidden rounded-lg bg-[#121921] p-1 select-none animate-fade-in">
+            <pre className="font-mono text-[5.8px] leading-[7.5px] sm:text-[7.2px] sm:leading-[9.5px] text-[#39a0ed] whitespace-pre overflow-hidden text-center tracking-tighter">
+              {ASCII_LOGO}
+            </pre>
+            <div className="absolute bottom-2 px-2.5 py-1 rounded-full bg-[#161f27]/90 border border-[#3a4a5b] text-[10px] text-[#dbdbdb] backdrop-blur pointer-events-none">
               Click để quay lại Conway
             </div>
           </div>
@@ -337,7 +336,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
             {/* Gợi ý nhỏ khi hover khung */}
             {!redirectTarget && (
               <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[#161f27]/80 border border-[#3a4a5b] text-zinc-300">
-                <ImageIcon className="w-3.5 h-3.5" />
+                <Terminal className="w-3.5 h-3.5" />
               </div>
             )}
           </div>

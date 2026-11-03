@@ -6,7 +6,7 @@ export const AboutView: React.FC = () => {
     <main className="space-y-2.5">
       <div className="p-4 rounded-xl border border-[#3a4a5b] bg-[#161f27]/85 space-y-3">
         <div className="text-xs text-[#dbdbdb]">
-          <span className="text-white font-bold">Bùi Khánh (Hataro)</span> — Independent developer & builder.
+          <span className="text-white font-bold">Bùi Khanh (Hataro)</span> — Independent developer & builder.
         </div>
 
         <div className="pt-2 border-t border-[#3a4a5b] flex flex-col gap-2 text-xs">

@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react';
 import { TabKey, ProjectItem, LogItem } from './types';
 import { Header } from './components/header/Header';
-import { HeroToy } from './components/hero/HeroToy';
-import { SpecBar } from './components/hero/SpecBar';
+import { ConwayBox } from './components/hero/ConwayBox';
 import { PillTabs } from './components/navigation/PillTabs';
 import { ShowcaseGrid } from './components/showcase/ShowcaseGrid';
 import { LogsList } from './components/logs/LogsList';
@@ -56,11 +55,8 @@ export default function App() {
         {/* Header */}
         <Header />
 
-        {/* Hero Toy (Interactive LED Matrix + Live Clock) */}
-        <HeroToy />
-
-        {/* Mini Spec Bar */}
-        <SpecBar />
+        {/* Hộp vuông Conway's Game of Life (1,296 pixels) */}
+        <ConwayBox />
 
         {/* Navigation Tabs */}
         <PillTabs activeTab={activeTab} onTabChange={setActiveTab} />

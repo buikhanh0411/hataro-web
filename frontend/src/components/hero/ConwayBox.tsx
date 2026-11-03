@@ -71,7 +71,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     }
   }, []);
 
-  // Vẽ Logo của Hataro bằng CHÍNH CÁC Ô PIXEL VUÔNG của Conway
+  // Vẽ Logo của Hataro bằng CHÍNH CÁC Ô PIXEL VUÔNG của Conway với màu TRẮNG SÁNG
   const drawLogoGrid = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -89,13 +89,13 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       for (let x = 0; x < GRID_SIZE; x++) {
         const val = matrix[rowOffset + x];
         if (val > 25) {
-          if (val > 160) {
-            ctx.fillStyle = '#79c8ff'; // Nét chính sáng rõ
-          } else if (val > 90) {
-            ctx.fillStyle = '#39a0ed'; // Nét trung bình
+          if (val > 150) {
+            ctx.fillStyle = '#ffffff'; // Nét chính màu trắng sáng tuyệt đối theo yêu cầu
+          } else if (val > 80) {
+            ctx.fillStyle = '#e4ecf2'; // Nét cận chính màu trắng bạc
           } else {
-            const alpha = (val / 160).toFixed(2);
-            ctx.fillStyle = `rgba(57, 160, 237, ${alpha})`; // Nét viền mờ
+            const alpha = (val / 150).toFixed(2);
+            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`; // Nét viền mờ màu trắng
           }
           ctx.fillRect(x * CELL_SIZE + 0.5, yPos, CELL_SIZE - 1, CELL_SIZE - 1);
         }
@@ -241,7 +241,12 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       ctx.fillStyle = '#121921';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.fillStyle = '#39a0ed';
+      // Chuyển dần màu từ xanh Conway (#39a0ed: 57, 160, 237) sang TRẮNG (#ffffff: 255, 255, 255)
+      const r = Math.round(57 + (255 - 57) * ease);
+      const g = Math.round(160 + (255 - 160) * ease);
+      const b = Math.round(237 + (255 - 237) * ease);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+
       for (const p of particles) {
         p.currentX = p.startX + (p.targetX - p.startX) * ease;
         p.currentY = p.startY + (p.targetY - p.startY) * ease;
@@ -357,7 +362,12 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       ctx.fillStyle = '#121921';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-      ctx.fillStyle = '#39a0ed';
+      // Chuyển dần màu từ xanh Conway (#39a0ed: 57, 160, 237) sang TRẮNG (#ffffff: 255, 255, 255)
+      const r = Math.round(57 + (255 - 57) * ease);
+      const g = Math.round(160 + (255 - 160) * ease);
+      const b = Math.round(237 + (255 - 237) * ease);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+
       for (const p of particles) {
         p.currentX = p.startX + (p.targetX - p.startX) * ease;
         p.currentY = p.startY + (p.targetY - p.startY) * ease;

@@ -1,0 +1,48 @@
+import { ProjectItem } from '../types';
+
+export const PROJECTS: ProjectItem[] = [
+  {
+    id: 'sepay-gateway',
+    name: 'SePay Gateway',
+    tag: 'CORE',
+    status: 'LIVE',
+    statusType: 'success',
+    description: 'Cổng thanh toán tự động VietQR webhook realtime dưới 3s.',
+    tech: 'Python / REST',
+    linkText: 'explore ↗',
+    url: '#',
+  },
+  {
+    id: 'hataro-os-ui',
+    name: 'Hataro OS UI',
+    tag: 'FRONTEND',
+    status: 'ACTIVE',
+    statusType: 'warning',
+    description: 'Giao diện cá nhân phong cách Nothing Phone: khổ 720px, LED grid toy.',
+    tech: 'React / Tailwind',
+    linkText: 'github ↗',
+    url: 'https://github.com/buikhanh0411',
+  },
+  {
+    id: 'telegram-sentinel',
+    name: 'Telegram Sentinel',
+    tag: 'BOT',
+    status: 'RELEASE',
+    statusType: 'neutral',
+    description: 'Bot thông báo biến động giao dịch ngân hàng qua tin nhắn bảo mật.',
+    tech: 'Async / Worker',
+    linkText: 'view code ↗',
+    url: '#',
+  },
+  {
+    id: 'vietqr-generator',
+    name: 'VietQR Generator',
+    tag: 'CLI TOOL',
+    status: 'LIVE',
+    statusType: 'success',
+    description: 'Tạo mã QR chuyển khoản ngân hàng chuẩn Napas trực tiếp từ terminal.',
+    tech: 'CLI / Go',
+    linkText: 'install ↗',
+    url: '#',
+  },
+];

@@ -20,7 +20,7 @@ export const LedGrid: React.FC<LedGridProps> = ({
 
   return (
     <div
-      className="grid gap-1 p-2 rounded-xl border border-zinc-800 bg-black"
+      className="grid gap-1 p-2 rounded-xl border border-[#3a4a5b] bg-[#121921]"
       style={{ gridTemplateColumns: 'repeat(16, minmax(0, 1fr))' }}
     >
       {cells.map((i) => (

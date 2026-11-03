@@ -4,19 +4,19 @@ import { SOCIAL_CONTACTS } from '../../data/social';
 export const AboutView: React.FC = () => {
   return (
     <main className="space-y-2.5">
-      <div className="p-4 rounded-xl border border-zinc-800 bg-zinc-950/60 space-y-3">
-        <div className="text-xs text-zinc-300">
+      <div className="p-4 rounded-xl border border-[#3a4a5b] bg-[#161f27]/85 space-y-3">
+        <div className="text-xs text-[#dbdbdb]">
           <span className="text-white font-bold">Bùi Khánh (Hataro)</span> — Independent developer & builder.
         </div>
 
-        <div className="pt-2 border-t border-zinc-800 flex flex-col gap-2 text-xs">
+        <div className="pt-2 border-t border-[#3a4a5b] flex flex-col gap-2 text-xs">
           {SOCIAL_CONTACTS.map((item) => (
             <a
               key={item.id}
               href={item.url}
               target={item.url.startsWith('http') ? '_blank' : undefined}
               rel={item.url.startsWith('http') ? 'noopener noreferrer' : undefined}
-              className="p-2.5 rounded-lg border border-zinc-850 hover:border-zinc-700 bg-zinc-900/40 flex justify-between items-center text-zinc-300 hover:text-white transition-colors"
+              className="p-2.5 rounded-lg border border-[#3a4a5b] hover:border-[#39a0ed] bg-[#202b38]/70 flex justify-between items-center text-[#dbdbdb] hover:text-white transition-colors"
             >
               <span className="flex items-center gap-2">
                 {item.iconName === 'github' && (
@@ -29,7 +29,7 @@ export const AboutView: React.FC = () => {
                   </svg>
                 )}
                 {item.iconName === 'facebook' && (
-                  <svg className="w-4 h-4 text-blue-500" fill="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-4 h-4 text-[#39a0ed]" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
                   </svg>
                 )}
@@ -45,7 +45,7 @@ export const AboutView: React.FC = () => {
                 )}
                 <span>{item.label}</span>
               </span>
-              <span className="text-zinc-400 text-[11px]">{item.handle}</span>
+              <span className="text-[#39a0ed] text-[11px]">{item.handle}</span>
             </a>
           ))}
         </div>

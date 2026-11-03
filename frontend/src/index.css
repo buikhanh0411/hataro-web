@@ -1,23 +1,25 @@
 @import "tailwindcss";
 
 @layer utilities {
+  /* Nền Water.css dark theme (#202b38) với lưới chấm tròn tinh tế */
   .bg-dot-grid {
-    background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
-    background-size: 20px 20px;
+    background-color: #202b38;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+    background-size: 22px 22px;
   }
 }
 
-/* Custom scrollbar */
+/* Custom scrollbar tone Water.css */
 ::-webkit-scrollbar {
   width: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #050505;
+  background: #202b38;
 }
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: #3a4a5b;
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: #4e6175;
 }

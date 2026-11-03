@@ -23,6 +23,7 @@ const API_BASE_URL = getApiBaseUrl();
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('showcase');
+  const [slideDirection, setSlideDirection] = useState<'right' | 'left'>('right');
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [logs, setLogs] = useState<LogItem[]>(DEFAULT_LOGS);
 
@@ -45,6 +46,18 @@ export default function App() {
 
   const toggleTheme = () => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
+
+  // Chuyển tab mượt mà kèm hiệu ứng trượt ngang
+  const handleTabChange = (newTab: TabKey) => {
+    if (newTab === activeTab) return;
+    const tabOrder: Record<TabKey, number> = { showcase: 0, logs: 1, about: 2 };
+    if (tabOrder[newTab] > tabOrder[activeTab]) {
+      setSlideDirection('right'); // Trượt từ phải sang
+    } else {
+      setSlideDirection('left'); // Trượt từ trái sang
+    }
+    setActiveTab(newTab);
   };
 
   // State chuyển hướng khi user click vào sản phẩm
@@ -109,17 +122,22 @@ export default function App() {
         />
 
         {/* Navigation Tabs */}
-        <PillTabs activeTab={activeTab} onTabChange={setActiveTab} />
+        <PillTabs activeTab={activeTab} onTabChange={handleTabChange} />
 
-        {/* Tab Content */}
-        {activeTab === 'showcase' && (
-          <ShowcaseGrid
-            projects={projects}
-            onSelectProject={handleSelectProject}
-          />
-        )}
-        {activeTab === 'logs' && <LogsList logs={logs} />}
-        {activeTab === 'about' && <AboutView />}
+        {/* Tab Content với hiệu ứng trượt ngang không cần load trang */}
+        <div
+          key={activeTab}
+          className={slideDirection === 'right' ? 'animate-slide-from-right' : 'animate-slide-from-left'}
+        >
+          {activeTab === 'showcase' && (
+            <ShowcaseGrid
+              projects={projects}
+              onSelectProject={handleSelectProject}
+            />
+          )}
+          {activeTab === 'logs' && <LogsList logs={logs} />}
+          {activeTab === 'about' && <AboutView />}
+        </div>
 
         {/* Footer */}
         <Footer />

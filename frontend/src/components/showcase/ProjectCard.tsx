@@ -4,9 +4,10 @@ import { ProjectItem } from '../../types';
 
 interface ProjectCardProps {
   project: ProjectItem;
+  onSelectProject: (project: ProjectItem) => void;
 }
 
-export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
+export const ProjectCard: React.FC<ProjectCardProps> = ({ project, onSelectProject }) => {
   const statusColor =
     project.statusType === 'success'
       ? 'text-emerald-400'
@@ -22,11 +23,9 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
       : '';
 
   return (
-    <a
-      href={project.url}
-      target={project.url.startsWith('http') ? '_blank' : undefined}
-      rel={project.url.startsWith('http') ? 'noopener noreferrer' : undefined}
-      className="p-4 rounded-xl border border-[#3a4a5b] hover:border-[#39a0ed]/60 bg-[#161f27]/85 hover:bg-[#1a2530] transition-all flex flex-col justify-between group shadow-sm hover:shadow-md"
+    <div
+      onClick={() => onSelectProject(project)}
+      className="p-4 rounded-xl border border-[#3a4a5b] hover:border-[#39a0ed] bg-[#161f27]/85 hover:bg-[#1a2530] transition-all flex flex-col justify-between group shadow-sm hover:shadow-md cursor-pointer select-none"
     >
       <div>
         <div className="flex justify-between items-start mb-2">
@@ -52,6 +51,6 @@ export const ProjectCard: React.FC<ProjectCardProps> = ({ project }) => {
           {project.linkText}
         </span>
       </div>
-    </a>
+    </div>
   );
 };

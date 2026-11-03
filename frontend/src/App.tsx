@@ -17,6 +17,9 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [logs, setLogs] = useState<LogItem[]>(DEFAULT_LOGS);
 
+  // State chuyển hướng khi user click vào sản phẩm
+  const [redirectTarget, setRedirectTarget] = useState<{ name: string; url: string } | null>(null);
+
   useEffect(() => {
     // 1. Fetch dynamic products from Django Backend API
     fetch(`${API_BASE_URL}/api/products/`)
@@ -49,20 +52,41 @@ export default function App() {
       });
   }, []);
 
+  const handleSelectProject = (project: ProjectItem) => {
+    setRedirectTarget({
+      name: project.name,
+      url: project.url,
+    });
+    // Cuộn nhẹ lên đầu trang để người dùng chiêm ngưỡng các hạt tụ thành QR
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCancelRedirect = () => {
+    setRedirectTarget(null);
+  };
+
   return (
     <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center">
       <div className="w-full max-w-[720px] mx-auto space-y-6">
         {/* Header */}
         <Header />
 
-        {/* Hộp vuông Conway's Game of Life (1,296 pixels) */}
-        <ConwayBox />
+        {/* Hộp vuông Conway's Game of Life + Tụ hạt thành QR khi click sản phẩm */}
+        <ConwayBox
+          redirectTarget={redirectTarget}
+          onCancelRedirect={handleCancelRedirect}
+        />
 
         {/* Navigation Tabs */}
         <PillTabs activeTab={activeTab} onTabChange={setActiveTab} />
 
         {/* Tab Content */}
-        {activeTab === 'showcase' && <ShowcaseGrid projects={projects} />}
+        {activeTab === 'showcase' && (
+          <ShowcaseGrid
+            projects={projects}
+            onSelectProject={handleSelectProject}
+          />
+        )}
         {activeTab === 'logs' && <LogsList logs={logs} />}
         {activeTab === 'about' && <AboutView />}
 

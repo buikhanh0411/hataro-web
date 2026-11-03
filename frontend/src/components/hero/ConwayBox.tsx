@@ -289,9 +289,26 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       ? redirectTarget.url
       : window.location.origin;
 
-    const qrData = QRCode.create(qrTargetUrl, { errorCorrectionLevel: 'M' });
+    // Tối ưu hóa kích thước QR để đạt ~87x87 ô (to vừa khít khung như avatar)
+    const createOptimalQR = (url: string) => {
+      for (const level of ['H', 'Q', 'M', 'L'] as const) {
+        try {
+          const qr = QRCode.create(url, { errorCorrectionLevel: level });
+          if (qr.modules.size <= 29) {
+            return qr;
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return QRCode.create(url, { errorCorrectionLevel: 'L' });
+    };
+
+    const qrData = createOptimalQR(qrTargetUrl);
     const qrModuleCount = qrData.modules.size;
-    const moduleScale = 2; // Mỗi điểm QR chiếm 2x2 ô pixel
+    // Scale tối đa để mã QR to vừa vặn khung (29 modules * 3 = 87 ô pixel, chiếm 91% khung)
+    const maxAvailableCells = GRID_SIZE - 6; // 90 ô
+    const moduleScale = Math.max(2, Math.floor(maxAvailableCells / qrModuleCount));
     const totalQrCells = qrModuleCount * moduleScale;
     const offsetX = Math.max(0, Math.floor((GRID_SIZE - totalQrCells) / 2));
     const offsetY = Math.max(0, Math.floor((GRID_SIZE - totalQrCells) / 2));

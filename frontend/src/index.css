@@ -49,11 +49,42 @@
   }
 }
 
-/* Hiệu ứng trượt ngang mượt mà khi chuyển tab/trang */
+/* Hiệu ứng trượt ngang mượt mà khi chuyển trang / view */
+@keyframes pageSlideInRight {
+  0% {
+    opacity: 0;
+    transform: translateX(48px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes pageSlideInLeft {
+  0% {
+    opacity: 0;
+    transform: translateX(-48px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-page-slide-in-right {
+  animation: pageSlideInRight 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-page-slide-in-left {
+  animation: pageSlideInLeft 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Hiệu ứng trượt tab nội bộ */
 @keyframes slideFromRight {
   0% {
     opacity: 0.15;
-    transform: translateX(32px);
+    transform: translateX(28px);
   }
   100% {
     opacity: 1;
@@ -64,7 +95,7 @@
 @keyframes slideFromLeft {
   0% {
     opacity: 0.15;
-    transform: translateX(-32px);
+    transform: translateX(-28px);
   }
   100% {
     opacity: 1;
@@ -73,11 +104,11 @@
 }
 
 .animate-slide-from-right {
-  animation: slideFromRight 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: slideFromRight 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-slide-from-left {
-  animation: slideFromLeft 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: slideFromLeft 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 /* Custom scrollbar */

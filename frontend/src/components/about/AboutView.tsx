@@ -6,7 +6,7 @@ export const AboutView: React.FC = () => {
     <main className="space-y-2.5">
       <div className="p-4 rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] space-y-3 transition-colors shadow-sm">
         <div className="text-xs text-[var(--text-main)] leading-relaxed">
-          <span className="text-[var(--text-heading)] font-bold">Bùi Khanh (Hataro)</span> — Independent developer & builder.
+          <span className="text-[var(--text-heading)] font-bold">Bùi Khanh</span> — Independent developer & builder.
         </div>
 
         <div className="pt-2 border-t border-[var(--border-main)] flex flex-col gap-2 text-xs">

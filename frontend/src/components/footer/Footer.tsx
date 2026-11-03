@@ -6,7 +6,7 @@ export const Footer: React.FC = () => {
     <footer className="pt-6 border-t border-[var(--border-main)] flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px] text-[var(--text-muted)] transition-colors">
       <div className="flex items-center gap-2">
         <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-        <span className="font-mono text-[var(--text-main)] font-medium">© 2026 BÙI KHÁNH (HATARO)</span>
+        <span className="font-mono text-[var(--text-main)] font-medium">© 2026 Bùi Khanh</span>
       </div>
 
       <div className="flex items-center gap-4 font-mono">

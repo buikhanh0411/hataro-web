@@ -11,7 +11,7 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
     <header className="flex justify-between items-center pb-3 border-b border-[var(--border-main)] transition-colors">
       <div className="flex items-center gap-2">
         <span className="text-xs font-bold tracking-widest text-[var(--text-heading)]">
-          Hataro
+          Bùi Khanh
         </span>
       </div>
       <div className="flex items-center gap-3 text-[11px] text-[var(--text-muted)]">

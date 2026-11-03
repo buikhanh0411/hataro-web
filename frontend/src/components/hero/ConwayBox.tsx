@@ -1,10 +1,10 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { ExternalLink, X, Terminal } from 'lucide-react';
-import { ASCII_LOGO } from '../../data/asciiLogo';
+import { ExternalLink, X, Sparkles, RefreshCw } from 'lucide-react';
+import { getLogoMatrix, LOGO_GRID_SIZE } from '../../data/logoMatrix';
 
-const GRID_SIZE = 36; // 36 x 36
-const CELL_SIZE = 10; // 360px x 360px
+const GRID_SIZE = LOGO_GRID_SIZE; // 96 x 96 (9,216 pixel cells)
+const CELL_SIZE = 4; // 384px x 384px canvas internal resolution
 
 interface Particle {
   currentX: number;
@@ -33,57 +33,77 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
   const gridRef = useRef<Uint8Array>(new Uint8Array(GRID_SIZE * GRID_SIZE));
   const isRunningRef = useRef<boolean>(true);
 
-  // Countdown 10 giây theo yêu cầu
+  // Countdown 10 giây khi user bấm vào sản phẩm
   const [countdown, setCountdown] = useState<number>(10);
-  // Trạng thái hiển thị logo ảnh khi click vào khung
+  // Trạng thái bật/tắt hiển thị Logo bằng chính các ô pixel Conway
   const [showLogo, setShowLogo] = useState<boolean>(false);
 
   // Khởi tạo hạt mầm ngẫu nhiên cho Conway
   const seedRandom = useCallback(() => {
     const grid = gridRef.current;
     for (let i = 0; i < grid.length; i++) {
-      grid[i] = Math.random() < 0.22 ? 1 : 0;
+      grid[i] = Math.random() < 0.18 ? 1 : 0;
     }
   }, []);
 
-  // Vẽ Conway bình thường
+  // Vẽ Game of Life bằng các ô pixel vuông (3px ô + 1px viền rãnh)
   const drawConway = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#161f27';
+    // Nền tối chuẩn phong cách Water.css / Nothing OS
+    ctx.fillStyle = '#121921';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.strokeStyle = '#202b38';
-    ctx.lineWidth = 1;
-
+    ctx.fillStyle = '#39a0ed';
     const grid = gridRef.current;
 
     for (let y = 0; y < GRID_SIZE; y++) {
+      const yPos = y * CELL_SIZE + 0.5;
+      const rowOffset = y * GRID_SIZE;
       for (let x = 0; x < GRID_SIZE; x++) {
-        const isAlive = grid[y * GRID_SIZE + x] === 1;
-
-        if (isAlive) {
-          ctx.fillStyle = '#39a0ed';
-          ctx.shadowColor = '#39a0ed';
-          ctx.shadowBlur = 6;
-          ctx.fillRect(
-            x * CELL_SIZE + 1,
-            y * CELL_SIZE + 1,
-            CELL_SIZE - 2,
-            CELL_SIZE - 2
-          );
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.strokeRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+        if (grid[rowOffset + x] === 1) {
+          ctx.fillRect(x * CELL_SIZE + 0.5, yPos, CELL_SIZE - 1, CELL_SIZE - 1);
         }
       }
     }
   }, []);
 
-  // Vòng lặp Conway
+  // Vẽ Logo của Hataro bằng CHÍNH CÁC Ô PIXEL VUÔNG của Conway
+  const drawLogoGrid = useCallback(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = '#121921';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const matrix = getLogoMatrix();
+
+    for (let y = 0; y < GRID_SIZE; y++) {
+      const yPos = y * CELL_SIZE + 0.5;
+      const rowOffset = y * GRID_SIZE;
+      for (let x = 0; x < GRID_SIZE; x++) {
+        const val = matrix[rowOffset + x];
+        if (val > 25) {
+          if (val > 160) {
+            ctx.fillStyle = '#79c8ff'; // Nét chính sáng rõ
+          } else if (val > 90) {
+            ctx.fillStyle = '#39a0ed'; // Nét trung bình
+          } else {
+            const alpha = (val / 160).toFixed(2);
+            ctx.fillStyle = `rgba(57, 160, 237, ${alpha})`; // Nét viền mờ
+          }
+          ctx.fillRect(x * CELL_SIZE + 0.5, yPos, CELL_SIZE - 1, CELL_SIZE - 1);
+        }
+      }
+    }
+  }, []);
+
+  // 1. VÒNG LẶP CONWAY GAME OF LIFE (Chạy khi không xem Logo và không chuyển hướng)
   useEffect(() => {
     if (redirectTarget || showLogo) return;
 
@@ -92,7 +112,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
     let animationFrameId: number;
     let lastTick = performance.now();
-    const TICK_INTERVAL = 110;
+    const TICK_INTERVAL = 90; // Mượt mà 11 fps cho Conway
 
     const countNeighbors = (grid: Uint8Array, x: number, y: number): number => {
       let count = 0;
@@ -117,8 +137,9 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         let changes = 0;
 
         for (let y = 0; y < GRID_SIZE; y++) {
+          const rowOffset = y * GRID_SIZE;
           for (let x = 0; x < GRID_SIZE; x++) {
-            const idx = y * GRID_SIZE + x;
+            const idx = rowOffset + x;
             const neighbors = countNeighbors(currentGrid, x, y);
             const isAlive = currentGrid[idx] === 1;
 
@@ -133,8 +154,9 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
           }
         }
 
-        if (totalAlive < 8 || changes === 0) {
-          for (let i = 0; i < 40; i++) {
+        // Tự động hồi sinh thêm mầm sống nếu bị thoái hoá
+        if (totalAlive < 80 || changes === 0) {
+          for (let i = 0; i < 150; i++) {
             const rx = Math.floor(Math.random() * GRID_SIZE);
             const ry = Math.floor(Math.random() * GRID_SIZE);
             nextGrid[ry * GRID_SIZE + rx] = 1;
@@ -153,7 +175,102 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     return () => cancelAnimationFrame(animationFrameId);
   }, [redirectTarget, showLogo, seedRandom, drawConway]);
 
-  // HIỆU ỨNG TỤ HẠT THÀNH MÃ QR VÀ ĐẾM NGƯỢC 10 GIÂY
+  // 2. HIỆU ỨNG TỤ HẠT VÀO LOGO BẰNG CÁC Ô PIXEL KHI TOGGLE
+  useEffect(() => {
+    if (!showLogo || redirectTarget) return;
+
+    const matrix = getLogoMatrix();
+    const targetPoints: { x: number; y: number }[] = [];
+
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        if (matrix[y * GRID_SIZE + x] > 90) {
+          targetPoints.push({ x, y });
+        }
+      }
+    }
+
+    // Thu thập các ô đang sống từ Conway để làm điểm xuất phát
+    const currentAlivePoints: { x: number; y: number }[] = [];
+    const grid = gridRef.current;
+    for (let y = 0; y < GRID_SIZE; y++) {
+      for (let x = 0; x < GRID_SIZE; x++) {
+        if (grid[y * GRID_SIZE + x] === 1) {
+          currentAlivePoints.push({ x, y });
+        }
+      }
+    }
+
+    const particles: Particle[] = targetPoints.map((target, idx) => {
+      let startX: number;
+      let startY: number;
+
+      if (idx < currentAlivePoints.length) {
+        startX = currentAlivePoints[idx].x;
+        startY = currentAlivePoints[idx].y;
+      } else {
+        startX = Math.floor(Math.random() * GRID_SIZE);
+        startY = Math.floor(Math.random() * GRID_SIZE);
+      }
+
+      return {
+        startX,
+        startY,
+        currentX: startX,
+        currentY: startY,
+        targetX: target.x,
+        targetY: target.y,
+      };
+    });
+
+    let startTime: number | null = null;
+    const DURATION = 650;
+    let animId: number;
+
+    const renderSwarmToLogo = (timestamp: number) => {
+      if (!startTime) startTime = timestamp;
+      const elapsed = timestamp - startTime;
+      const progress = Math.min(1, elapsed / DURATION);
+      const ease = 1 - Math.pow(1 - progress, 3); // Cubic ease out
+
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      ctx.fillStyle = '#121921';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.fillStyle = '#39a0ed';
+      for (const p of particles) {
+        p.currentX = p.startX + (p.targetX - p.startX) * ease;
+        p.currentY = p.startY + (p.targetY - p.startY) * ease;
+
+        const drawX = Math.round(p.currentX);
+        const drawY = Math.round(p.currentY);
+
+        ctx.fillRect(
+          drawX * CELL_SIZE + 0.5,
+          drawY * CELL_SIZE + 0.5,
+          CELL_SIZE - 1,
+          CELL_SIZE - 1
+        );
+      }
+
+      if (progress < 1) {
+        animId = requestAnimationFrame(renderSwarmToLogo);
+      } else {
+        // Sau khi các hạt đã bay vào đúng vị trí, vẽ toàn bộ chi tiết logo đầy đủ
+        drawLogoGrid();
+      }
+    };
+
+    animId = requestAnimationFrame(renderSwarmToLogo);
+
+    return () => cancelAnimationFrame(animId);
+  }, [showLogo, redirectTarget, drawLogoGrid]);
+
+  // 3. HIỆU ỨNG TỤ HẠT THÀNH MÃ QR VÀ ĐẾM NGƯỢC 10 GIÂY KHI BẤM SẢN PHẨM
   useEffect(() => {
     if (!redirectTarget) {
       setCountdown(10);
@@ -161,22 +278,31 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     }
 
     setShowLogo(false);
-    setCountdown(10); // Đếm ngược 10 giây theo yêu cầu
+    setCountdown(10);
 
     const qrTargetUrl = redirectTarget.url.startsWith('http')
       ? redirectTarget.url
       : window.location.origin;
 
     const qrData = QRCode.create(qrTargetUrl, { errorCorrectionLevel: 'M' });
-    const qrSize = qrData.modules.size;
-    const offsetX = Math.max(0, Math.floor((GRID_SIZE - qrSize) / 2));
-    const offsetY = Math.max(0, Math.floor((GRID_SIZE - qrSize) / 2));
+    const qrModuleCount = qrData.modules.size;
+    const moduleScale = 2; // Mỗi điểm QR chiếm 2x2 ô pixel
+    const totalQrCells = qrModuleCount * moduleScale;
+    const offsetX = Math.max(0, Math.floor((GRID_SIZE - totalQrCells) / 2));
+    const offsetY = Math.max(0, Math.floor((GRID_SIZE - totalQrCells) / 2));
 
     const qrTargetPoints: { x: number; y: number }[] = [];
-    for (let y = 0; y < qrSize; y++) {
-      for (let x = 0; x < qrSize; x++) {
-        if (qrData.modules.get(x, y)) {
-          qrTargetPoints.push({ x: x + offsetX, y: y + offsetY });
+    for (let qy = 0; qy < qrModuleCount; qy++) {
+      for (let qx = 0; qx < qrModuleCount; qx++) {
+        if (qrData.modules.get(qx, qy)) {
+          for (let dy = 0; dy < moduleScale; dy++) {
+            for (let dx = 0; dx < moduleScale; dx++) {
+              qrTargetPoints.push({
+                x: offsetX + qx * moduleScale + dx,
+                y: offsetY + qy * moduleScale + dy,
+              });
+            }
+          }
         }
       }
     }
@@ -214,14 +340,13 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     });
 
     let startTime: number | null = null;
-    const DURATION = 900;
+    const DURATION = 850;
     let animId: number;
 
     const renderQRSwarm = (timestamp: number) => {
       if (!startTime) startTime = timestamp;
       const elapsed = timestamp - startTime;
       const progress = Math.min(1, elapsed / DURATION);
-
       const ease = 1 - Math.pow(1 - progress, 3);
 
       const canvas = canvasRef.current;
@@ -229,36 +354,37 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      ctx.fillStyle = '#161f27';
+      ctx.fillStyle = '#121921';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       ctx.fillStyle = '#39a0ed';
-      ctx.shadowColor = '#39a0ed';
-      ctx.shadowBlur = 4;
-
       for (const p of particles) {
         p.currentX = p.startX + (p.targetX - p.startX) * ease;
         p.currentY = p.startY + (p.targetY - p.startY) * ease;
 
-        const drawX = Math.round(p.currentX * CELL_SIZE);
-        const drawY = Math.round(p.currentY * CELL_SIZE);
+        const drawX = Math.round(p.currentX);
+        const drawY = Math.round(p.currentY);
 
-        ctx.fillRect(drawX + 1, drawY + 1, CELL_SIZE - 1, CELL_SIZE - 1);
+        ctx.fillRect(
+          drawX * CELL_SIZE + 0.5,
+          drawY * CELL_SIZE + 0.5,
+          CELL_SIZE - 1,
+          CELL_SIZE - 1
+        );
       }
-
-      ctx.shadowBlur = 0;
 
       if (progress < 1) {
         animId = requestAnimationFrame(renderQRSwarm);
       } else {
-        ctx.fillStyle = '#161f27';
+        // Mã QR sáng rõ màu trắng khi đã tụ xong
+        ctx.fillStyle = '#121921';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
         ctx.fillStyle = '#ffffff';
         for (const target of qrTargetPoints) {
           ctx.fillRect(
-            target.x * CELL_SIZE + 1,
-            target.y * CELL_SIZE + 1,
+            target.x * CELL_SIZE + 0.5,
+            target.y * CELL_SIZE + 0.5,
             CELL_SIZE - 1,
             CELL_SIZE - 1
           );
@@ -289,7 +415,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     };
   }, [redirectTarget, onCancelRedirect]);
 
-  // Click vào khung để bật/tắt hiển thị ASCII logo
+  // Click vào khung hoặc chữ notthing :)) để chuyển đổi giữa Conway và Logo
   const handleToggleLogo = () => {
     if (!redirectTarget) {
       setShowLogo((prev) => !prev);
@@ -303,41 +429,37 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       <div
         onClick={handleToggleLogo}
         className="w-full text-center text-xs tracking-widest text-[#dbdbdb] font-mono select-none cursor-pointer hover:text-[#39a0ed] transition-colors"
-        title="Bấm để bật/tắt ASCII Art"
+        title="Bấm để chuyển đổi giữa Conway và Logo"
       >
         notthing :))
       </div>
 
-      {/* HỘP VUÔNG: Click vào khung để hiện ASCII logo hoặc xem Conway */}
+      {/* HỘP VUÔNG PIXEL MATRIX: Dùng chung 1 Canvas với 96x96 = 9,216 ô pixel */}
       <div
         onClick={handleToggleLogo}
         className="relative rounded-xl border-2 border-[#3a4a5b] hover:border-[#39a0ed] p-1 bg-[#121921] shadow-inner cursor-pointer transition-colors group"
-        title="Click vào khung để xem ASCII Art"
+        title="Click để chuyển đổi Conway / Logo"
       >
-        {/* Nếu đang bật ASCII logo */}
-        {showLogo ? (
-          <div className="relative w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] flex items-center justify-center overflow-hidden rounded-lg bg-[#121921] p-1 select-none animate-fade-in">
-            <pre className="font-mono text-[5.8px] leading-[7.5px] sm:text-[7.2px] sm:leading-[9.5px] text-[#39a0ed] whitespace-pre overflow-hidden text-center tracking-tighter">
-              {ASCII_LOGO}
-            </pre>
-            <div className="absolute bottom-2 px-2.5 py-1 rounded-full bg-[#161f27]/90 border border-[#3a4a5b] text-[10px] text-[#dbdbdb] backdrop-blur pointer-events-none">
-              Click để quay lại Conway
-            </div>
-          </div>
-        ) : (
-          /* Khung Canvas Conway / QR */
-          <div className="relative">
-            <canvas
-              ref={canvasRef}
-              width={GRID_SIZE * CELL_SIZE}
-              height={GRID_SIZE * CELL_SIZE}
-              className="w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] rounded-lg block touch-none"
-            />
-            {/* Gợi ý nhỏ khi hover khung */}
-            {!redirectTarget && (
-              <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[#161f27]/80 border border-[#3a4a5b] text-zinc-300">
-                <Terminal className="w-3.5 h-3.5" />
-              </div>
+        <canvas
+          ref={canvasRef}
+          width={GRID_SIZE * CELL_SIZE}
+          height={GRID_SIZE * CELL_SIZE}
+          className="w-[280px] h-[280px] sm:w-[384px] sm:h-[384px] rounded-lg block touch-none"
+        />
+
+        {/* Nút chỉ báo tinh tế ở góc khi hover */}
+        {!redirectTarget && (
+          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[#161f27]/85 border border-[#3a4a5b] text-zinc-300 pointer-events-none flex items-center gap-1 text-[10px] font-mono">
+            {showLogo ? (
+              <>
+                <RefreshCw className="w-3 h-3 text-[#39a0ed]" />
+                <span>Conway</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="w-3 h-3 text-[#39a0ed]" />
+                <span>Logo</span>
+              </>
             )}
           </div>
         )}

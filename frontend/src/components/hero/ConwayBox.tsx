@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import QRCode from 'qrcode';
-import { ExternalLink, X } from 'lucide-react';
+import { ExternalLink, X, Image as ImageIcon } from 'lucide-react';
 
 const GRID_SIZE = 36; // 36 x 36
 const CELL_SIZE = 10; // 360px x 360px
@@ -31,10 +31,11 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gridRef = useRef<Uint8Array>(new Uint8Array(GRID_SIZE * GRID_SIZE));
   const isRunningRef = useRef<boolean>(true);
-  const isDrawingRef = useRef<boolean>(false);
 
-  const [countdown, setCountdown] = useState<number>(5);
-  const [isAssemblingQR, setIsAssemblingQR] = useState<boolean>(false);
+  // Countdown 10 giây theo yêu cầu
+  const [countdown, setCountdown] = useState<number>(10);
+  // Trạng thái hiển thị logo ảnh khi click vào khung
+  const [showLogo, setShowLogo] = useState<boolean>(false);
 
   // Khởi tạo hạt mầm ngẫu nhiên cho Conway
   const seedRandom = useCallback(() => {
@@ -81,9 +82,9 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     }
   }, []);
 
-  // Vòng lặp Conway chuẩn
+  // Vòng lặp Conway
   useEffect(() => {
-    if (redirectTarget) return; // Nếu đang trong chế độ QR thì dừng Conway
+    if (redirectTarget || showLogo) return;
 
     seedRandom();
     isRunningRef.current = true;
@@ -149,20 +150,18 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     animationFrameId = requestAnimationFrame(loop);
 
     return () => cancelAnimationFrame(animationFrameId);
-  }, [redirectTarget, seedRandom, drawConway]);
+  }, [redirectTarget, showLogo, seedRandom, drawConway]);
 
-  // HIỆU ỨNG TỤ HỌP TẾ BÀO THÀNH QR CODE KHI CLICK SẢN PHẨM
+  // HIỆU ỨNG TỤ HẠT THÀNH MÃ QR VÀ ĐẾM NGƯỢC 10 GIÂY
   useEffect(() => {
     if (!redirectTarget) {
-      setIsAssemblingQR(false);
-      setCountdown(5);
+      setCountdown(10);
       return;
     }
 
-    setIsAssemblingQR(true);
-    setCountdown(5);
+    setShowLogo(false);
+    setCountdown(10); // Đếm ngược 10 giây theo yêu cầu
 
-    // 1. Tạo ma trận QR Code thật từ URL của sản phẩm
     const qrTargetUrl = redirectTarget.url.startsWith('http')
       ? redirectTarget.url
       : window.location.origin;
@@ -172,7 +171,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     const offsetX = Math.max(0, Math.floor((GRID_SIZE - qrSize) / 2));
     const offsetY = Math.max(0, Math.floor((GRID_SIZE - qrSize) / 2));
 
-    // Lấy danh sách tất cả các điểm đen cần có của QR
     const qrTargetPoints: { x: number; y: number }[] = [];
     for (let y = 0; y < qrSize; y++) {
       for (let x = 0; x < qrSize; x++) {
@@ -182,7 +180,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       }
     }
 
-    // 2. Thu thập các tế bào đang sống hiện tại làm điểm xuất phát
     const currentAlivePoints: { x: number; y: number }[] = [];
     const grid = gridRef.current;
     for (let y = 0; y < GRID_SIZE; y++) {
@@ -193,7 +190,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       }
     }
 
-    // 3. Ghép cặp particles: nếu thiếu tế bào sống thì tự sinh thêm từ viền ngoài bay vào
     const particles: Particle[] = qrTargetPoints.map((target, idx) => {
       let startX: number;
       let startY: number;
@@ -202,7 +198,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         startX = currentAlivePoints[idx].x;
         startY = currentAlivePoints[idx].y;
       } else {
-        // Sinh ngẫu nhiên từ ngoài màn hình bay vào
         startX = Math.random() < 0.5 ? 0 : GRID_SIZE - 1;
         startY = Math.floor(Math.random() * GRID_SIZE);
       }
@@ -217,7 +212,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       };
     });
 
-    // 4. Animation tụ họp particles bay về đích QR (trong 900ms)
     let startTime: number | null = null;
     const DURATION = 900;
     let animId: number;
@@ -227,7 +221,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       const elapsed = timestamp - startTime;
       const progress = Math.min(1, elapsed / DURATION);
 
-      // Easing cubic out
       const ease = 1 - Math.pow(1 - progress, 3);
 
       const canvas = canvasRef.current;
@@ -235,7 +228,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      // Xóa nền
       ctx.fillStyle = '#161f27';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
@@ -243,7 +235,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       ctx.shadowColor = '#39a0ed';
       ctx.shadowBlur = 4;
 
-      // Vẽ từng particle đang bay về vị trí mã QR
       for (const p of particles) {
         p.currentX = p.startX + (p.targetX - p.startX) * ease;
         p.currentY = p.startY + (p.targetY - p.startY) * ease;
@@ -259,11 +250,9 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       if (progress < 1) {
         animId = requestAnimationFrame(renderQRSwarm);
       } else {
-        // Đã khóa vị trí -> vẽ QR tĩnh sắc nét tuyệt đối để camera quét được 100%
         ctx.fillStyle = '#161f27';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        // Khung trắng sáng của QR
         ctx.fillStyle = '#ffffff';
         for (const target of qrTargetPoints) {
           ctx.fillRect(
@@ -278,7 +267,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
     animId = requestAnimationFrame(renderQRSwarm);
 
-    // 5. Đếm ngược 5 giây rồi chuyển hướng
+    // Đếm ngược 10 giây
     const timerInterval = setInterval(() => {
       setCountdown((c) => {
         if (c <= 1) {
@@ -299,21 +288,10 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     };
   }, [redirectTarget, onCancelRedirect]);
 
-  // Vẽ tự do khi click chuột trong chế độ Conway
-  const handlePointerAction = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (isAssemblingQR) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-
-    const x = Math.floor(((e.clientX - rect.left) * scaleX) / CELL_SIZE);
-    const y = Math.floor(((e.clientY - rect.top) * scaleY) / CELL_SIZE);
-
-    if (x >= 0 && x < GRID_SIZE && y >= 0 && y < GRID_SIZE) {
-      gridRef.current[y * GRID_SIZE + x] = 1;
-      drawConway();
+  // Click vào khung để bật/tắt hiển thị ảnh logo
+  const handleToggleLogo = () => {
+    if (!redirectTarget) {
+      setShowLogo((prev) => !prev);
     }
   };
 
@@ -321,34 +299,52 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     <div className="border border-[#3a4a5b] rounded-2xl p-5 bg-[#161f27]/95 backdrop-blur shadow-xl flex flex-col items-center space-y-4">
       
       {/* Chỉ để chữ "notthing :))" trên đầu theo đúng yêu cầu */}
-      <div className="w-full text-center text-xs tracking-widest text-[#dbdbdb] font-mono select-none">
+      <div
+        onClick={handleToggleLogo}
+        className="w-full text-center text-xs tracking-widest text-[#dbdbdb] font-mono select-none cursor-pointer hover:text-[#39a0ed] transition-colors"
+        title="Bấm để bật/tắt ảnh logo"
+      >
         notthing :))
       </div>
 
-      {/* HỘP VUÔNG CANVAS (1,296 PIXELS) */}
-      <div className="relative rounded-xl border-2 border-[#3a4a5b] p-1 bg-[#121921] shadow-inner">
-        <canvas
-          ref={canvasRef}
-          width={GRID_SIZE * CELL_SIZE}
-          height={GRID_SIZE * CELL_SIZE}
-          onPointerDown={(e) => {
-            isDrawingRef.current = true;
-            handlePointerAction(e);
-          }}
-          onPointerMove={(e) => {
-            if (isDrawingRef.current) handlePointerAction(e);
-          }}
-          onPointerUp={() => {
-            isDrawingRef.current = false;
-          }}
-          onPointerLeave={() => {
-            isDrawingRef.current = false;
-          }}
-          className="w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] cursor-crosshair rounded-lg block touch-none"
-        />
+      {/* HỘP VUÔNG: Click vào khung để hiện ảnh logo hoặc xem Conway */}
+      <div
+        onClick={handleToggleLogo}
+        className="relative rounded-xl border-2 border-[#3a4a5b] hover:border-[#39a0ed] p-1 bg-[#121921] shadow-inner cursor-pointer transition-colors group"
+        title="Click vào khung để xem ảnh logo"
+      >
+        {/* Nếu đang bật ảnh logo */}
+        {showLogo ? (
+          <div className="relative w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] flex items-center justify-center overflow-hidden rounded-lg bg-black">
+            <img
+              src="/logo.jpg"
+              alt="Logo"
+              className="w-full h-full object-cover rounded-lg animate-fade-in"
+            />
+            <div className="absolute bottom-2 px-2.5 py-1 rounded-full bg-black/75 border border-[#3a4a5b] text-[10px] text-white backdrop-blur">
+              Click để quay lại Conway
+            </div>
+          </div>
+        ) : (
+          /* Khung Canvas Conway / QR */
+          <div className="relative">
+            <canvas
+              ref={canvasRef}
+              width={GRID_SIZE * CELL_SIZE}
+              height={GRID_SIZE * CELL_SIZE}
+              className="w-[280px] h-[280px] sm:w-[340px] sm:h-[340px] rounded-lg block touch-none"
+            />
+            {/* Gợi ý nhỏ khi hover khung */}
+            {!redirectTarget && (
+              <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[#161f27]/80 border border-[#3a4a5b] text-zinc-300">
+                <ImageIcon className="w-3.5 h-3.5" />
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* THÔNG BÁO CHUYỂN HƯỚNG VÀ HIỆN LINK KHI USER BẤM SẢN PHẨM */}
+      {/* THÔNG BÁO CHUYỂN HƯỚNG 10 GIÂY VÀ HIỆN LINK KHI USER BẤM SẢN PHẨM */}
       {redirectTarget && (
         <div className="w-full p-3.5 rounded-xl border border-[#39a0ed]/50 bg-[#202b38] text-xs space-y-2 animate-fade-in font-mono">
           <div className="flex justify-between items-center text-white font-bold">

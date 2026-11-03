@@ -10,6 +10,8 @@ import { Footer } from './components/footer/Footer';
 import { PROJECTS as DEFAULT_PROJECTS } from './data/projects';
 import { LOGS as DEFAULT_LOGS } from './data/logs';
 
+export type Theme = 'dark' | 'light';
+
 const getApiBaseUrl = () => {
   if (typeof window !== 'undefined' && window.location.hostname) {
     return `http://${window.location.hostname}:8000`;
@@ -23,6 +25,27 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('showcase');
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [logs, setLogs] = useState<LogItem[]>(DEFAULT_LOGS);
+
+  // Quản lý Theme Sáng / Tối (lưu vào localStorage)
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('hataro_theme') as Theme;
+      if (saved === 'light' || saved === 'dark') return saved;
+      if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+        return 'light';
+      }
+    }
+    return 'dark';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('hataro_theme', theme);
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   // State chuyển hướng khi user click vào sản phẩm
   const [redirectTarget, setRedirectTarget] = useState<{ name: string; url: string } | null>(null);
@@ -73,13 +96,14 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center">
+    <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center transition-colors">
       <div className="w-full max-w-[720px] mx-auto space-y-6">
-        {/* Header */}
-        <Header />
+        {/* Header với nút bật tắt Light / Dark */}
+        <Header theme={theme} onToggleTheme={toggleTheme} />
 
         {/* Hộp vuông Conway's Game of Life + Tụ hạt thành QR khi click sản phẩm */}
         <ConwayBox
+          theme={theme}
           redirectTarget={redirectTarget}
           onCancelRedirect={handleCancelRedirect}
         />

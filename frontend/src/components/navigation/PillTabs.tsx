@@ -27,7 +27,7 @@ export const PillTabs: React.FC<PillTabsProps> = ({ activeTab, onTabChange }) =>
   ];
 
   return (
-    <nav className="flex items-center border border-[#3a4a5b] rounded-full p-1 bg-[#161f27]/90 backdrop-blur text-xs">
+    <nav className="flex items-center border border-[var(--border-main)] rounded-full p-1 bg-[var(--bg-card)] backdrop-blur text-xs transition-colors shadow-sm">
       {tabs.map((tab) => {
         const isActive = activeTab === tab.key;
         return (
@@ -35,10 +35,10 @@ export const PillTabs: React.FC<PillTabsProps> = ({ activeTab, onTabChange }) =>
             key={tab.key}
             type="button"
             onClick={() => onTabChange(tab.key)}
-            className={`flex-1 py-1.5 px-3 rounded-full text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 py-1.5 px-3 rounded-full text-center transition-all flex items-center justify-center gap-1.5 cursor-pointer font-medium ${
               isActive
-                ? 'bg-[#39a0ed] text-white font-semibold shadow-sm'
-                : 'text-[#dbdbdb] hover:text-white'
+                ? 'bg-[var(--accent)] text-white shadow-sm'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-card-hover)]'
             }`}
           >
             {tab.icon}

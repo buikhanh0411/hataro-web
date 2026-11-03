@@ -3,20 +3,20 @@ import { SOCIAL_CONTACTS } from '../../data/social';
 
 export const Footer: React.FC = () => {
   return (
-    <footer className="pt-6 border-t border-[#3a4a5b] flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px] text-[#dbdbdb]">
+    <footer className="pt-6 border-t border-[var(--border-main)] flex flex-col sm:flex-row justify-between items-center gap-3 text-[11px] text-[var(--text-muted)] transition-colors">
       <div className="flex items-center gap-2">
         <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-        <span>© 2026 BÙI KHÁNH (HATARO)</span>
+        <span className="font-mono">© 2026 BÙI KHÁNH (HATARO)</span>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-4 font-mono">
         {SOCIAL_CONTACTS.map((item) => (
           <a
             key={item.id}
             href={item.url}
             target={item.url.startsWith('http') ? '_blank' : undefined}
             rel={item.url.startsWith('http') ? 'noopener noreferrer' : undefined}
-            className="hover:text-white transition-colors flex items-center gap-1 uppercase"
+            className="hover:text-[var(--text-heading)] transition-colors flex items-center gap-1 uppercase"
           >
             {item.iconName === 'github' && (
               <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
@@ -28,12 +28,12 @@ export const Footer: React.FC = () => {
               </svg>
             )}
             {item.iconName === 'facebook' && (
-              <svg className="w-3.5 h-3.5 text-[#39a0ed]" fill="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-[var(--accent)]" fill="currentColor" viewBox="0 0 24 24">
                 <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
               </svg>
             )}
             {item.iconName === 'mail' && (
-              <svg className="w-3.5 h-3.5 text-red-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-3.5 h-3.5 text-red-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path
                   strokeLinecap="round"
                   strokeLinejoin="round"

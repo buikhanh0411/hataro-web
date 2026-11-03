@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import QRCode from 'qrcode';
 import { ExternalLink, X, Sparkles, RefreshCw } from 'lucide-react';
 import { getLogoMatrix, LOGO_GRID_SIZE } from '../../data/logoMatrix';
@@ -23,6 +23,7 @@ interface RedirectTarget {
 interface ConwayBoxProps {
   redirectTarget: RedirectTarget | null;
   onCancelRedirect: () => void;
+  theme: 'dark' | 'light';
 }
 
 type DisplayMode = 'conway' | 'logo' | 'transitioning';
@@ -30,6 +31,7 @@ type DisplayMode = 'conway' | 'logo' | 'transitioning';
 export const ConwayBox: React.FC<ConwayBoxProps> = ({
   redirectTarget,
   onCancelRedirect,
+  theme,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gridRef = useRef<Uint8Array>(new Uint8Array(GRID_SIZE * GRID_SIZE));
@@ -40,6 +42,19 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
   const [displayMode, setDisplayMode] = useState<DisplayMode>('conway');
   const [countdown, setCountdown] = useState<number>(10);
 
+  // Bảng màu thích ứng theo Theme Sáng / Tối
+  const colors = useMemo(() => {
+    const isDark = theme === 'dark';
+    return {
+      canvasBg: isDark ? '#121921' : '#f8fafc',
+      conwayCell: isDark ? '#39a0ed' : '#0969da',
+      avatarCell: isDark ? '#ffffff' : '#0f172a',
+      avatarDimCell: isDark ? '#e4ecf2' : '#334155',
+      conwayRgb: (isDark ? [57, 160, 237] : [9, 105, 218]) as [number, number, number],
+      avatarRgb: (isDark ? [255, 255, 255] : [15, 23, 42]) as [number, number, number],
+    };
+  }, [theme]);
+
   // Khởi tạo hạt mầm ngẫu nhiên cho Conway
   const seedRandom = useCallback(() => {
     const grid = gridRef.current;
@@ -48,17 +63,17 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     }
   }, []);
 
-  // Vẽ Game of Life bằng các ô pixel vuông (3px ô + 1px viền rãnh)
+  // Vẽ Game of Life bằng các ô pixel vuông
   const drawConway = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#121921';
+    ctx.fillStyle = colors.canvasBg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.fillStyle = '#39a0ed';
+    ctx.fillStyle = colors.conwayCell;
     const grid = gridRef.current;
 
     for (let y = 0; y < GRID_SIZE; y++) {
@@ -70,16 +85,16 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         }
       }
     }
-  }, []);
+  }, [colors]);
 
-  // Vẽ Logo của Hataro bằng CHÍNH CÁC Ô PIXEL VUÔNG của Conway với màu TRẮNG SÁNG
+  // Vẽ Logo của Hataro bằng CHÍNH CÁC Ô PIXEL VUÔNG của Conway
   const drawLogoGrid = useCallback(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    ctx.fillStyle = '#121921';
+    ctx.fillStyle = colors.canvasBg;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const matrix = getLogoMatrix();
@@ -91,18 +106,29 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         const val = matrix[rowOffset + x];
         if (val > 25) {
           if (val > 150) {
-            ctx.fillStyle = '#ffffff'; // Nét chính màu trắng sáng tuyệt đối
+            ctx.fillStyle = colors.avatarCell;
           } else if (val > 80) {
-            ctx.fillStyle = '#e4ecf2'; // Nét cận chính màu trắng bạc
+            ctx.fillStyle = colors.avatarDimCell;
           } else {
             const alpha = (val / 150).toFixed(2);
-            ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`; // Nét viền mờ màu trắng
+            ctx.fillStyle = theme === 'dark'
+              ? `rgba(255, 255, 255, ${alpha})`
+              : `rgba(15, 23, 42, ${alpha})`;
           }
           ctx.fillRect(x * CELL_SIZE + 0.5, yPos, CELL_SIZE - 1, CELL_SIZE - 1);
         }
       }
     }
-  }, []);
+  }, [colors, theme]);
+
+  // Redraw canvas khi theme thay đổi
+  useEffect(() => {
+    if (displayMode === 'conway') {
+      drawConway();
+    } else if (displayMode === 'logo') {
+      drawLogoGrid();
+    }
+  }, [theme, displayMode, drawConway, drawLogoGrid]);
 
   // Hàm tạo hiệu ứng chuyển động hạt mượt mà (chuyển đổi vị trí và màu sắc)
   const animateSwarm = useCallback((
@@ -128,7 +154,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       // Easing cubic out: bay nhanh ở đầu và giảm tốc êm ái khi đáp xuống đích
       const ease = 1 - Math.pow(1 - progress, 3);
 
-      ctx.fillStyle = '#121921';
+      ctx.fillStyle = colors.canvasBg;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       const r = Math.round(startColor[0] + (endColor[0] - startColor[0]) * ease);
@@ -168,7 +194,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     };
     activeAnimCancelRef.current = cancel;
     return cancel;
-  }, []);
+  }, [colors]);
 
   // 1. VÒNG LẶP CONWAY GAME OF LIFE (Chạy khi ở mode conway và không có chuyển hướng / animation)
   useEffect(() => {
@@ -235,7 +261,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       animationFrameId = requestAnimationFrame(loop);
     };
 
-    // Vẽ ngay frame đầu tiên
     drawConway();
     animationFrameId = requestAnimationFrame(loop);
 
@@ -247,13 +272,12 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     seedRandom();
   }, [seedRandom]);
 
-  // 2. CHUYỂN ĐỔI QUA LẠI GIỮA CONWAY VÀ LOGO (HOÀN TOÀN MƯỢT MÀ, KHÔNG BỊ GIẬT)
+  // 2. CHUYỂN ĐỔI QUA LẠI GIỮA CONWAY VÀ LOGO (HOÀN TOÀN MƯỢT MÀ)
   const handleToggleMode = () => {
     if (redirectTarget || isAnimatingRef.current) return;
 
     if (displayMode === 'conway') {
       // === CHUYỂN TỪ CONWAY SANG LOGO ===
-      // Các hạt xanh của Conway bay tụ lại thành logo trắng
       const matrix = getLogoMatrix();
       const targetPoints: { x: number; y: number }[] = [];
       for (let y = 0; y < GRID_SIZE; y++) {
@@ -297,8 +321,8 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       setDisplayMode('transitioning');
       animateSwarm(
         particles,
-        [57, 160, 237], // Xanh Conway
-        [255, 255, 255], // Trắng Avatar
+        colors.conwayRgb,
+        colors.avatarRgb,
         550,
         () => {
           setDisplayMode('logo');
@@ -307,8 +331,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       );
 
     } else if (displayMode === 'logo') {
-      // === CHUYỂN TỪ LOGO VỀ CONWAY (MƯỢT MÀ, KHÔNG BỊ GIẬT) ===
-      // Các hạt trắng của Avatar bay phân tán thành các mầm sống xanh
+      // === CHUYỂN TỪ LOGO VỀ CONWAY ===
       const matrix = getLogoMatrix();
       const startPoints: { x: number; y: number }[] = [];
       for (let y = 0; y < GRID_SIZE; y++) {
@@ -319,7 +342,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         }
       }
 
-      // Tạo các điểm đích ngẫu nhiên trên toàn màn hình làm hạt giống cho Conway
       const SEED_COUNT = Math.min(startPoints.length, 1400);
       const targetPoints: { x: number; y: number }[] = [];
       for (let i = 0; i < SEED_COUNT; i++) {
@@ -344,11 +366,10 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       setDisplayMode('transitioning');
       animateSwarm(
         particles,
-        [255, 255, 255], // Trắng Avatar
-        [57, 160, 237], // Xanh Conway
+        colors.avatarRgb,
+        colors.conwayRgb,
         550,
         () => {
-          // Khi các hạt đã bay tới vị trí mới, điền chúng vào grid Conway để tiếp tục sự sống
           const newGrid = new Uint8Array(GRID_SIZE * GRID_SIZE);
           for (const p of targetPoints) {
             newGrid[p.y * GRID_SIZE + p.x] = 1;
@@ -377,7 +398,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       ? redirectTarget.url
       : window.location.origin;
 
-    // Tối ưu hóa kích thước QR để đạt ~87x87 ô (to vừa khít khung như avatar)
     const createOptimalQR = (url: string) => {
       for (const level of ['H', 'Q', 'M', 'L'] as const) {
         try {
@@ -394,7 +414,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
     const qrData = createOptimalQR(qrTargetUrl);
     const qrModuleCount = qrData.modules.size;
-    // Scale tối đa để mã QR to vừa vặn khung (29 modules * 3 = 87 ô pixel, chiếm 91% khung)
     const maxAvailableCells = GRID_SIZE - 6; // 90 ô
     const moduleScale = Math.max(2, Math.floor(maxAvailableCells / qrModuleCount));
     const totalQrCells = qrModuleCount * moduleScale;
@@ -417,7 +436,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       }
     }
 
-    // Thu thập các điểm xuất phát (từ Conway hoặc Avatar đang hiển thị)
     const currentPoints: { x: number; y: number }[] = [];
     if (displayMode === 'logo') {
       const matrix = getLogoMatrix();
@@ -459,20 +477,19 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
     const cancelAnim = animateSwarm(
       particles,
-      [57, 160, 237],
-      [255, 255, 255],
+      colors.conwayRgb,
+      colors.avatarRgb,
       700,
       () => {
-        // Vẽ mã QR sáng rõ hoàn chỉnh khi đã tụ xong
         const canvas = canvasRef.current;
         if (!canvas) return;
         const ctx = canvas.getContext('2d');
         if (!ctx) return;
 
-        ctx.fillStyle = '#121921';
+        ctx.fillStyle = colors.canvasBg;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = colors.avatarCell;
         for (const target of qrTargetPoints) {
           ctx.fillRect(
             target.x * CELL_SIZE + 0.5,
@@ -484,7 +501,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       }
     );
 
-    // Đếm ngược 10 giây
     const timerInterval = setInterval(() => {
       setCountdown((c) => {
         if (c <= 1) {
@@ -503,7 +519,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       cancelAnim();
       clearInterval(timerInterval);
     };
-  }, [redirectTarget, displayMode, animateSwarm]);
+  }, [redirectTarget, displayMode, animateSwarm, colors]);
 
   // Hủy chuyển hướng mượt mà: bay phân tán các hạt QR về lại Conway
   const handleSmoothCancelRedirect = () => {
@@ -517,7 +533,6 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       return;
     }
 
-    // Tạo các mầm sống Conway ngẫu nhiên
     const SEED_COUNT = 1400;
     const targetPoints: { x: number; y: number }[] = [];
     for (let i = 0; i < SEED_COUNT; i++) {
@@ -543,8 +558,8 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
     animateSwarm(
       particles,
-      [255, 255, 255],
-      [57, 160, 237],
+      colors.avatarRgb,
+      colors.conwayRgb,
       550,
       () => {
         const newGrid = new Uint8Array(GRID_SIZE * GRID_SIZE);
@@ -558,12 +573,12 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
   };
 
   return (
-    <div className="border border-[#3a4a5b] rounded-2xl p-5 bg-[#161f27]/95 backdrop-blur shadow-xl flex flex-col items-center space-y-4">
+    <div className="border border-[var(--border-main)] rounded-2xl p-5 bg-[var(--bg-card)] backdrop-blur shadow-[var(--card-shadow)] flex flex-col items-center space-y-4 transition-colors">
       
       {/* Chỉ để chữ "notthing :))" trên đầu theo đúng yêu cầu */}
       <div
         onClick={handleToggleMode}
-        className="w-full text-center text-xs tracking-widest text-[#dbdbdb] font-mono select-none cursor-pointer hover:text-[#39a0ed] transition-colors"
+        className="w-full text-center text-xs tracking-widest text-[var(--text-main)] font-mono select-none cursor-pointer hover:text-[var(--accent)] transition-colors"
         title="Bấm để chuyển đổi giữa Conway và Logo"
       >
         notthing :))
@@ -572,7 +587,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
       {/* HỘP VUÔNG PIXEL MATRIX: Dùng chung 1 Canvas với 96x96 = 9,216 ô pixel */}
       <div
         onClick={handleToggleMode}
-        className="relative rounded-xl border-2 border-[#3a4a5b] hover:border-[#39a0ed] p-1 bg-[#121921] shadow-inner cursor-pointer transition-colors group"
+        className="relative rounded-xl border-2 border-[var(--border-main)] hover:border-[var(--accent)] p-1 bg-[var(--bg-subtle)] shadow-inner cursor-pointer transition-colors group"
         title="Click để chuyển đổi Conway / Logo"
       >
         <canvas
@@ -584,15 +599,15 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
         {/* Nút chỉ báo tinh tế ở góc khi hover */}
         {!redirectTarget && (
-          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[#161f27]/85 border border-[#3a4a5b] text-zinc-300 pointer-events-none flex items-center gap-1 text-[10px] font-mono">
+          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-main)] text-[var(--text-muted)] pointer-events-none flex items-center gap-1 text-[10px] font-mono shadow-sm">
             {displayMode === 'logo' ? (
               <>
-                <RefreshCw className="w-3 h-3 text-[#39a0ed]" />
+                <RefreshCw className="w-3 h-3 text-[var(--accent)]" />
                 <span>Conway</span>
               </>
             ) : (
               <>
-                <Sparkles className="w-3 h-3 text-[#39a0ed]" />
+                <Sparkles className="w-3 h-3 text-[var(--accent)]" />
                 <span>Logo</span>
               </>
             )}
@@ -602,29 +617,29 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
       {/* THÔNG BÁO CHUYỂN HƯỚNG 10 GIÂY VÀ HIỆN LINK KHI USER BẤM SẢN PHẨM */}
       {redirectTarget && (
-        <div className="w-full p-3.5 rounded-xl border border-[#39a0ed]/50 bg-[#202b38] text-xs space-y-2 animate-fade-in font-mono">
-          <div className="flex justify-between items-center text-white font-bold">
-            <span className="flex items-center gap-1.5 text-[#39a0ed]">
-              <span className="w-2 h-2 rounded-full bg-[#39a0ed] animate-ping" />
+        <div className="w-full p-3.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg-main)] text-xs space-y-2 animate-fade-in font-mono shadow-sm">
+          <div className="flex justify-between items-center text-[var(--text-heading)] font-bold">
+            <span className="flex items-center gap-1.5 text-[var(--accent)]">
+              <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-ping" />
               Đang chuyển hướng sau {countdown} giây...
             </span>
             <button
               onClick={handleSmoothCancelRedirect}
               type="button"
-              className="p-1 rounded hover:bg-[#3a4a5b] text-zinc-400 hover:text-white transition-colors cursor-pointer"
+              className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)] transition-colors cursor-pointer"
               title="Hủy chuyển hướng"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="text-[11px] text-[#dbdbdb] truncate flex items-center gap-1.5">
-            <span className="text-zinc-400">REDIRECT:</span>
+          <div className="text-[11px] text-[var(--text-main)] truncate flex items-center gap-1.5">
+            <span className="text-[var(--text-muted)]">REDIRECT:</span>
             <a
               href={redirectTarget.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="text-[#39a0ed] underline hover:text-white flex items-center gap-1 truncate"
+              className="text-[var(--accent)] underline hover:text-[var(--text-heading)] flex items-center gap-1 truncate font-medium"
             >
               {redirectTarget.url}
               <ExternalLink className="w-3 h-3 shrink-0" />

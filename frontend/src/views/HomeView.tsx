@@ -91,47 +91,49 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   return (
-    <div
-      key={currentPage}
-      className={pageSlideDirection === 'right' ? 'animate-page-slide-in-right' : 'animate-page-slide-in-left'}
-    >
-      {currentPage === 'home' ? (
-        <div className="space-y-6">
-          {/* Hộp vuông Conway's Game of Life + Tụ hạt thành QR khi click sản phẩm */}
-          <ConwayBox
-            theme={theme}
-            redirectTarget={redirectTarget}
-            onCancelRedirect={onCancelRedirect}
-          />
+    <div className="w-full max-w-[760px] mx-auto">
+      <div
+        key={currentPage}
+        className={pageSlideDirection === 'right' ? 'animate-page-slide-in-right' : 'animate-page-slide-in-left'}
+      >
+        {currentPage === 'home' ? (
+          <div className="space-y-6">
+            {/* Hộp vuông Conway's Game of Life + Tụ hạt thành QR khi click sản phẩm */}
+            <ConwayBox
+              theme={theme}
+              redirectTarget={redirectTarget}
+              onCancelRedirect={onCancelRedirect}
+            />
 
-          {/* Navigation Tabs */}
-          <PillTabs activeTab={activeTab} onTabChange={handleTabChange} />
+            {/* Navigation Tabs */}
+            <PillTabs activeTab={activeTab} onTabChange={handleTabChange} />
 
-          {/* Tab Content với hiệu ứng trượt ngang không cần load trang */}
-          <div
-            key={activeTab}
-            className={tabSlideDirection === 'right' ? 'animate-slide-from-right' : 'animate-slide-from-left'}
-          >
-            {activeTab === 'showcase' && (
-              <ShowcaseGrid
-                projects={projects}
-                onSelectProject={onSelectProject}
-                onViewMore={navigateToAllProjects}
-              />
-            )}
-            {activeTab === 'logs' && <LogsList logs={logs} />}
-            {activeTab === 'about' && <AboutView />}
+            {/* Tab Content với hiệu ứng trượt ngang không cần load trang */}
+            <div
+              key={activeTab}
+              className={tabSlideDirection === 'right' ? 'animate-slide-from-right' : 'animate-slide-from-left'}
+            >
+              {activeTab === 'showcase' && (
+                <ShowcaseGrid
+                  projects={projects}
+                  onSelectProject={onSelectProject}
+                  onViewMore={navigateToAllProjects}
+                />
+              )}
+              {activeTab === 'logs' && <LogsList logs={logs} />}
+              {activeTab === 'about' && <AboutView />}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="space-y-6">
-          <AllProjectsView
-            projects={projects}
-            onBack={navigateToHome}
-            onSelectProject={onSelectProject}
-          />
-        </div>
-      )}
+        ) : (
+          <div className="space-y-6">
+            <AllProjectsView
+              projects={projects}
+              onBack={navigateToHome}
+              onSelectProject={onSelectProject}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 };

@@ -93,12 +93,12 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center transition-colors">
-        <div className="w-full max-w-[720px] mx-auto space-y-6">
-          {/* Header với nút bật tắt Light / Dark */}
+      <div className="min-h-screen bg-dot-grid py-6 sm:py-8 px-3 sm:px-6 flex flex-col items-center transition-colors">
+        <div className="w-full max-w-[1240px] mx-auto space-y-6">
+          {/* Header với thanh tìm kiếm, menu đa trang và nút Light / Dark */}
           <Header theme={theme} onToggleTheme={toggleTheme} />
 
-          {/* Router điều hướng đa trang chuẩn Water.css / Nothing OS */}
+          {/* Router điều hướng đa trang chuẩn Water.css */}
           <Routes>
             <Route
               path="/"

@@ -37,17 +37,17 @@
 - Delete: `backend/core/` (sau khi chuyển giao cấu hình)
 - Create: `backend/apps/__init__.py`
 
-- [ ] **Step 1: Xóa app `core` cũ và database SQLite**
+- [x] **Step 1: Xóa app `core` cũ và database SQLite**
   - Xóa thư mục `backend/core/` và file `backend/db.sqlite3`.
   - Tạo thư mục `backend/apps/` và file `backend/apps/__init__.py`.
-- [ ] **Step 2: Cập nhật `settings.py` và `sys.path`**
+- [x] **Step 2: Cập nhật `settings.py` và `sys.path`**
   - Trong `backend/config/settings.py`, bổ sung `sys.path.insert(0, os.path.join(BASE_DIR, 'apps'))`.
   - Cập nhật `INSTALLED_APPS`: gỡ `'core'`, thêm `'rest_framework'`, `'corsheaders'`, `'rest_framework_simplejwt'`.
   - Cấu hình DRF pagination mặc định và JWT authentication.
-- [ ] **Step 3: Kiểm tra hệ thống**
+- [x] **Step 3: Kiểm tra hệ thống**
   - Chạy: `cd backend && .venv/bin/python manage.py check`.
   - Đảm bảo Django framework khởi động sạch sẽ không lỗi.
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
   - `git add backend/config/ backend/apps/`
   - `git commit -m "refactor(backend): clean legacy core app and setup apps structure"`
 
@@ -64,19 +64,19 @@
 - Create: `backend/apps/accounts/urls.py`
 - Create: `backend/apps/accounts/tests.py`
 
-- [ ] **Step 1: Viết test cho Đăng ký & Lấy JWT Token**
+- [x] **Step 1: Viết test cho Đăng ký & Lấy JWT Token**
   - Viết `test_register_user`, `test_login_jwt_token`, `test_login_invalid_credentials`.
-- [ ] **Step 2: Tạo Serializers và Views cho Authentication**
+- [x] **Step 2: Tạo Serializers và Views cho Authentication**
   - `RegisterSerializer`: validate username, email, password.
   - `RegisterView`: tạo User mới và trả về thông tin user kèm JWT token.
   - Tích hợp `TokenObtainPairView` và `TokenRefreshView` của SimpleJWT.
-- [ ] **Step 3: Khai báo URLs cho Accounts**
+- [x] **Step 3: Khai báo URLs cho Accounts**
   - Tạo `backend/apps/accounts/urls.py` gồm `/register/`, `/token/`, `/token/refresh/`.
   - Đính vào `backend/config/urls.py` dưới prefix `api/auth/`.
-- [ ] **Step 4: Chạy test và xác nhận**
+- [x] **Step 4: Chạy test và xác nhận**
   - Chạy: `cd backend && .venv/bin/python manage.py test apps.accounts`.
   - Kiểm tra các test cases đều PASS.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `git add backend/apps/accounts/ backend/config/`
   - `git commit -m "feat(accounts): implement jwt authentication and registration"`
 
@@ -91,22 +91,22 @@
 - Create: `backend/apps/products/admin.py`
 - Create: `backend/apps/products/tests/test_models.py`
 
-- [ ] **Step 1: Viết test cho Models của `products`**
+- [x] **Step 1: Viết test cho Models của `products`**
   - Test tạo `Product`, `ProductImage`, `ProductSpec`, `ProductChangelog`, `ProductComment`.
   - Test slug auto-generation và quan hệ `related_name`.
-- [ ] **Step 2: Định nghĩa Models**
+- [x] **Step 2: Định nghĩa Models**
   - `Product`: `title`, `slug`, `tag`, `status`, `status_type`, `is_paid`, `price`, `short_description`, `detailed_content`, `demo_url`, `github_url`, `order`, `created_at`, `updated_at`.
   - `ProductImage`: `product` (FK), `image_url`, `caption`, `order`.
   - `ProductSpec`: `product` (FK), `spec_key`, `spec_value`, `order`.
   - `ProductChangelog`: `product` (FK), `version`, `notes`, `release_date`.
   - `ProductComment`: `product` (FK), `user` (FK to User), `content`, `created_at`.
-- [ ] **Step 3: Cấu hình Django Admin**
+- [x] **Step 3: Cấu hình Django Admin**
   - Dùng `TabularInline` cho `ProductImageInline`, `ProductSpecInline`, `ProductChangelogInline` ngay bên trong `ProductAdmin`.
   - Hiển thị danh sách đẹp mắt với search, filter, badge màu trạng thái.
-- [ ] **Step 4: Chạy Migrations và Tests**
+- [x] **Step 4: Chạy Migrations và Tests**
   - Chạy `makemigrations products && migrate`.
   - Chạy: `cd backend && .venv/bin/python manage.py test apps.products.tests.test_models`.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `git add backend/apps/products/`
   - `git commit -m "feat(products): create product models with images, specs, changelog and comments"`
 
@@ -121,25 +121,25 @@
 - Create: `backend/apps/products/urls.py`
 - Create: `backend/apps/products/tests/test_api.py`
 
-- [ ] **Step 1: Viết test cho API endpoints**
+- [x] **Step 1: Viết test cho API endpoints**
   - Test `GET /api/products/` (lọc tag, search, không N+1).
   - Test `GET /api/products/<slug>/` (chi tiết sản phẩm kèm specs, changelog, images).
   - Test `POST /api/products/<slug>/comments/` (401 khi chưa login, 201 khi đã có JWT token).
-- [ ] **Step 2: Viết `services.py`**
+- [x] **Step 2: Viết `services.py`**
   - `ProductService.list_products(search=None, tag=None)`: Tối ưu với `prefetch_related`.
   - `ProductService.get_product_by_slug(slug)`: Trả về object hoặc raise Http404.
   - `CommentService.add_comment(product, user, content)`: Tạo comment, sanitize dữ liệu.
-- [ ] **Step 3: Viết Serializers**
+- [x] **Step 3: Viết Serializers**
   - `ProductListSerializer`: Gọn nhẹ cho trang danh sách.
   - `ProductDetailSerializer`: Đầy đủ kèm nested serializers cho images, specs, changelogs, comments.
   - `CommentSerializer`: Xử lý input comment.
-- [ ] **Step 4: Viết `ProductViewSet` & Comment View**
+- [x] **Step 4: Viết `ProductViewSet` & Comment View**
   - `ProductViewSet`: Kế thừa `ReadOnlyModelViewSet`, sử dụng `lookup_field = 'slug'`.
   - Action `@action(detail=True, methods=['POST'], permission_classes=[IsAuthenticated])` để post comment.
-- [ ] **Step 5: Cấu hình URLs & Router**
+- [x] **Step 5: Cấu hình URLs & Router**
   - Đăng ký `products` vào `DefaultRouter`.
   - Chạy test: `cd backend && .venv/bin/python manage.py test apps.products.tests.test_api`.
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
   - `git add backend/apps/products/`
   - `git commit -m "feat(products): implement services, serializers and viewsets with api tests"`
 
@@ -150,16 +150,16 @@
 **Files:**
 - Create: `backend/apps/products/management/commands/seed_products.py`
 
-- [ ] **Step 1: Tạo lệnh `seed_products`**
+- [x] **Step 1: Tạo lệnh `seed_products`**
   - Seed các dự án thực tế:
     1. SePay Gateway (Paid, 299.000 ₫, Live, Python/Django, đầy đủ specs, changelog v1.0 -> v1.2, mô tả chi tiết).
     2. Conway's Game of Life (Free, Live, Canvas/TS/React).
     3. Particle Swarm QR Engine (Free, Live, Math/Algorithm).
     4. Mars LED Display Showcase (Free, Live, Flatsome/WP/Architecture).
-- [ ] **Step 2: Chạy seed và xác nhận**
+- [x] **Step 2: Chạy seed và xác nhận**
   - Chạy: `cd backend && .venv/bin/python manage.py seed_products`.
   - Mở admin kiểm tra đầy đủ dữ liệu ảnh, specs, changelog.
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
   - `git add backend/apps/products/management/`
   - `git commit -m "feat(products): add seed data for real hataro showcase projects"`
 
@@ -177,19 +177,19 @@
 - Create: `frontend/src/components/products/ChangelogTimeline.tsx`
 - Create: `frontend/src/components/products/CommentSection.tsx`
 
-- [ ] **Step 1: Cài đặt `react-router-dom`**
+- [x] **Step 1: Cài đặt `react-router-dom`**
   - Chạy: `cd frontend && npm install react-router-dom`.
-- [ ] **Step 2: Tách `HomeView.tsx` và cấu hình Routing trong `App.tsx`**
+- [x] **Step 2: Tách `HomeView.tsx` và cấu hình Routing trong `App.tsx`**
   - Cấu hình `<BrowserRouter>` với route `/` (HomeView) và `/products/:slug` (ProductDetailView).
-- [ ] **Step 3: Xây dựng `ProductDetailView.tsx` chuẩn Nothing OS / Water.css**
+- [x] **Step 3: Xây dựng `ProductDetailView.tsx` chuẩn Nothing OS / Water.css**
   - Back button `← Danh sách dự án`.
   - Hero Header: Tên, status badge, badge Free / Trả phí (kèm giá VND).
   - Tích hợp `ImageGallery`, `SpecTable`, `ChangelogTimeline`.
   - Tích hợp `CommentSection` kết nối JWT token.
-- [ ] **Step 4: Kiểm thử Frontend**
+- [x] **Step 4: Kiểm thử Frontend**
   - Chạy: `cd frontend && npm test && npm run build`.
   - Đảm bảo không có lỗi type hay build fail.
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
   - `git add frontend/`
   - `git commit -m "feat(frontend): integrate react-router and implement product detail view with comments and specs"`
 
@@ -197,13 +197,13 @@
 
 ### Task 7: Kiểm Thử Tích Hợp Toàn Diện & Nghiệm Thu
 
-- [ ] **Step 1: Chạy đồng thời dev server backend & frontend**
+- [x] **Step 1: Chạy đồng thời dev server backend & frontend**
   - Backend: `0.0.0.0:8000`
   - Frontend: `0.0.0.0:5173`
-- [ ] **Step 2: Test luồng người dùng thực tế**
+- [x] **Step 2: Test luồng người dùng thực tế**
   - Truy cập trang chủ, xem danh sách sản phẩm load động từ API `/api/products/`.
   - Bấm vào "SePay Gateway" ➔ URL chuyển sang `/products/sepay-gateway`.
   - Kiểm tra xem đầy đủ specs, changelog, giá tiền 299.000 ₫.
   - Đăng ký tài khoản test, đăng nhập lấy JWT, gửi bình luận ➔ comment hiện ngay lập tức trên trang chi tiết.
-- [ ] **Step 3: Commit hoàn thiện**
+- [x] **Step 3: Commit hoàn thiện**
   - `git commit --allow-empty -m "chore: complete hataro showcase platform integration"`

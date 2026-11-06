@@ -82,3 +82,9 @@ class ProductAPITests(APITestCase):
         self.assertEqual(response.data["content"], payload["content"])
         self.assertEqual(response.data["author"], "reviewer")
         self.assertEqual(ProductComment.objects.filter(product=self.p1).count(), 1)
+
+    def test_retrieve_product_not_found_returns_404(self):
+        url = reverse("products:product-detail", kwargs={"slug": "khong-ton-tai"})
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+

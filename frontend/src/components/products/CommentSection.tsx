@@ -80,7 +80,7 @@ export const CommentSection: React.FC<CommentSectionProps> = ({
             username: authUsername,
             email: authEmail,
             password: authPassword,
-            confirm_password: authPassword,
+            password_confirm: authPassword,
           }),
         });
         const data = await res.json();

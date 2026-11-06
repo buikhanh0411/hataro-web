@@ -158,4 +158,115 @@ Hệ thống trình chiếu và quản lý hiển thị các công trình màn h
             ProductChangelog(product=p4, version="v1.1.0", release_date=date(2026, 11, 3), notes="Triển khai màn hình LED tại UBND thị xã Sơn Tây."),
         ])
 
+        # Dự án 5: LAN Sentinel Probe
+        p5 = Product.objects.create(
+            title="LAN Sentinel Probe",
+            slug="lan-device-discovery",
+            tag="NETWORK",
+            status="LIVE",
+            status_type="success",
+            is_paid=False,
+            price=0,
+            short_description="Công cụ quét mạng cục bộ siêu tốc, phát hiện thiết bị và kiểm tra cổng mở trong LAN.",
+            detailed_content="""
+### Tổng Quan
+LAN Sentinel Probe là giải pháp quét mạng nội bộ được viết bằng Golang tối ưu goroutine song song, gửi các gói tin ICMP Echo Request và ARP Ping nhằm lập bản đồ thiết bị trong dải subnet.
+
+### Tính Năng Nổi Bật
+- **Quét Subnet /24 dưới 800ms**: Tận dụng worker pool đa luồng.
+- **Tra cứu MAC OUI**: Tự động nhận diện nhà sản xuất thiết bị (Apple, Intel, Raspberry Pi, TP-Link).
+- **Phát hiện cổng nguy hiểm**: Quét nhanh các cổng SSH, RDP, SMB và Telnet mở trái phép.
+            """.strip(),
+            demo_url="https://github.com/buikhanh0411",
+            github_url="https://github.com/buikhanh0411",
+            order=5
+        )
+        ProductSpec.objects.bulk_create([
+            ProductSpec(product=p5, spec_key="Ngôn ngữ phát triển", spec_value="Go 1.23 + Raw Sockets", order=1),
+            ProductSpec(product=p5, spec_key="Giao thức hỗ trợ", spec_value="ARP, ICMP, TCP SYN Scan", order=2),
+            ProductSpec(product=p5, spec_key="Tốc độ quét mạng", spec_value="< 800ms per /24 subnet", order=3),
+        ])
+        ProductChangelog.objects.bulk_create([
+            ProductChangelog(product=p5, version="v1.0.0", release_date=date(2026, 8, 10), notes="Phát hành phiên bản CLI ban đầu với ICMP ping sweep."),
+            ProductChangelog(product=p5, version="v1.2.0", release_date=date(2026, 10, 18), notes="Bổ sung ARP scanner và bảng tra cứu MAC OUI offline."),
+        ])
+
+        # Dự án 6: Telegram Sentinel
+        p6 = Product.objects.create(
+            title="Telegram Sentinel Bot",
+            slug="telegram-sentinel",
+            tag="BOT",
+            status="RELEASE",
+            status_type="neutral",
+            is_paid=False,
+            price=0,
+            short_description="Bot thông báo biến động giao dịch ngân hàng và cảnh báo bảo mật hạ tầng qua Telegram.",
+            detailed_content="""
+### Giới Thiệu
+Bot bảo vệ và tự động hóa cảnh báo hạ tầng server, kết nối trực tiếp với Webhook thanh toán để thông báo cho admin ngay khi có giao dịch hoặc phát hiện truy cập bất thường.
+            """.strip(),
+            demo_url="https://github.com/buikhanh0411",
+            github_url="https://github.com/buikhanh0411",
+            order=6
+        )
+        ProductSpec.objects.bulk_create([
+            ProductSpec(product=p6, spec_key="Framework", spec_value="Python Asyncio / python-telegram-bot", order=1),
+            ProductSpec(product=p6, spec_key="Độ trễ thông báo", spec_value="< 200ms", order=2),
+        ])
+        ProductChangelog.objects.bulk_create([
+            ProductChangelog(product=p6, version="v1.0.0", release_date=date(2026, 7, 5), notes="Khởi tạo bot với command quản trị và thông báo biến động số dư."),
+        ])
+
+        # Dự án 7: VietQR Generator CLI
+        p7 = Product.objects.create(
+            title="VietQR Generator CLI",
+            slug="vietqr-generator",
+            tag="CLI TOOL",
+            status="LIVE",
+            status_type="success",
+            is_paid=False,
+            price=0,
+            short_description="Tạo mã QR chuyển khoản ngân hàng chuẩn Napas 247 trực tiếp từ terminal Linux/macOS.",
+            detailed_content="""
+### Tính Năng
+Công cụ dòng lệnh tạo mã QR chuyển khoản chuẩn Napas (EMVCo QR) hiển thị trực tiếp bằng ký tự ANSI trên terminal hoặc xuất file PNG độ phân giải cao.
+            """.strip(),
+            demo_url="https://github.com/buikhanh0411",
+            github_url="https://github.com/buikhanh0411",
+            order=7
+        )
+        ProductSpec.objects.bulk_create([
+            ProductSpec(product=p7, spec_key="Chuẩn mã hóa", spec_value="EMVCo QR / Napas 247 Specification", order=1),
+            ProductSpec(product=p7, spec_key="Định dạng xuất", spec_value="Terminal ANSI ASCII, PNG, SVG", order=2),
+        ])
+        ProductChangelog.objects.bulk_create([
+            ProductChangelog(product=p7, version="v1.0.0", release_date=date(2026, 6, 12), notes="Hỗ trợ đầy đủ danh sách 40+ ngân hàng Việt Nam."),
+        ])
+
+        # Dự án 8: Hataro OS UI
+        p8 = Product.objects.create(
+            title="Hataro OS UI",
+            slug="hataro-os-ui",
+            tag="FRONTEND",
+            status="ACTIVE",
+            status_type="warning",
+            is_paid=False,
+            price=0,
+            short_description="Giao diện cá nhân phong cách Nothing Phone: khổ 720px, LED grid toy, Water.css aesthetic.",
+            detailed_content="""
+### Triết Lý Thiết Kế
+Hataro OS UI lấy cảm hứng từ ngôn ngữ tối giản Nothing OS và Water.css: khổ giao diện chuẩn 720px, lưới ma trận hạt điểm, bảng màu tối dịu mắt và hiệu ứng tương tác vật lý.
+            """.strip(),
+            demo_url="https://hataro.dev",
+            github_url="https://github.com/buikhanh0411",
+            order=8
+        )
+        ProductSpec.objects.bulk_create([
+            ProductSpec(product=p8, spec_key="Tech Stack", spec_value="React 19, TypeScript, Tailwind v4", order=1),
+            ProductSpec(product=p8, spec_key="Aesthetic", spec_value="Nothing OS / Water.css Dot Matrix", order=2),
+        ])
+        ProductChangelog.objects.bulk_create([
+            ProductChangelog(product=p8, version="v1.0.0", release_date=date(2026, 11, 1), notes="Ra mắt giao diện portfolio Nothing OS."),
+        ])
+
         self.stdout.write(self.style.SUCCESS(f"Nạp dữ liệu thành công {Product.objects.count()} dự án thực tế!"))

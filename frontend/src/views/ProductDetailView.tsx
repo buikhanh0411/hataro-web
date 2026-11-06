@@ -6,6 +6,7 @@ import { ImageGallery } from '../components/products/ImageGallery';
 import { SpecTable } from '../components/products/SpecTable';
 import { ChangelogTimeline } from '../components/products/ChangelogTimeline';
 import { CommentSection } from '../components/products/CommentSection';
+import { PROJECTS as DEFAULT_PROJECTS } from '../data/projects';
 
 interface ProductDetailViewProps {
   apiBaseUrl: string;
@@ -36,6 +37,44 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ apiBaseUrl
         setProduct(data);
       })
       .catch((err: unknown) => {
+        // Fallback sang danh sách dự án tĩnh nếu backend chưa có slug này
+        const staticMatch = DEFAULT_PROJECTS.find(
+          (p) => String(p.id) === slug || p.slug === slug
+        );
+        if (staticMatch) {
+          setProduct({
+            id: staticMatch.id,
+            name: staticMatch.name,
+            title: staticMatch.name,
+            slug: staticMatch.slug || String(staticMatch.id),
+            tag: staticMatch.tag,
+            status: staticMatch.status,
+            statusType: staticMatch.statusType,
+            status_type: staticMatch.statusType,
+            is_paid: staticMatch.is_paid || false,
+            price: staticMatch.price || 0,
+            short_description: staticMatch.description || staticMatch.short_description || '',
+            detailed_content: `### Chi tiết dự án ${staticMatch.name}\n\n${staticMatch.description || ''}\n\n- **Công nghệ nền tảng**: ${staticMatch.tech}\n- **Phân loại**: ${staticMatch.tag}\n- **Trạng thái**: ${staticMatch.status}`,
+            demo_url: staticMatch.url && staticMatch.url !== '#' ? staticMatch.url : '',
+            github_url: staticMatch.url && staticMatch.url.includes('github') ? staticMatch.url : 'https://github.com/buikhanh0411',
+            linkText: staticMatch.linkText,
+            url: staticMatch.url,
+            images: [],
+            specs: [
+              { id: 1, spec_key: 'Ngôn ngữ & Công nghệ', spec_value: staticMatch.tech || 'Modern Stack', order: 1 },
+              { id: 2, spec_key: 'Phân loại kỹ thuật', spec_value: staticMatch.tag, order: 2 },
+              { id: 3, spec_key: 'Trạng thái phát hành', spec_value: String(staticMatch.status), order: 3 },
+              { id: 4, spec_key: 'Bản quyền & Giấy phép', spec_value: 'MIT License (Open Source)', order: 4 },
+            ],
+            changelogs: [
+              { id: 1, version: 'v1.0.0', release_date: '2026', notes: `Khởi tạo kiến trúc và phát hành phiên bản đầu tiên của ${staticMatch.name}.` },
+            ],
+            comments: [],
+          });
+          setError(null);
+          return;
+        }
+
         if (err instanceof Error) {
           setError(err.message);
         } else {

@@ -51,22 +51,32 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   useEffect(() => {
-    const handlePopState = (e: PopStateEvent) => {
-      if (e.state?.page === 'all-projects' || window.location.hash === '#all-projects') {
+    const syncHashState = () => {
+      const hash = typeof window !== 'undefined' ? window.location.hash : '';
+      if (hash === '#all-projects' || hash === '#projects') {
         setPageSlideDirection('right');
         setCurrentPage('all-projects');
       } else {
         setPageSlideDirection('left');
         setCurrentPage('home');
+        if (hash === '#logs') {
+          setActiveTab('logs');
+        } else if (hash === '#about') {
+          setActiveTab('about');
+        } else if (hash === '#showcase' || hash === '' || hash === '#home') {
+          setActiveTab('showcase');
+        }
       }
     };
 
-    if (typeof window !== 'undefined' && window.location.hash === '#all-projects') {
-      setCurrentPage('all-projects');
-    }
+    syncHashState();
 
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    window.addEventListener('hashchange', syncHashState);
+    window.addEventListener('popstate', syncHashState);
+    return () => {
+      window.removeEventListener('hashchange', syncHashState);
+      window.removeEventListener('popstate', syncHashState);
+    };
   }, []);
 
   const handleTabChange = (newTab: TabKey) => {

@@ -1,18 +1,14 @@
 import { useState, useEffect } from 'react';
-import { TabKey, ProjectItem, LogItem } from './types';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { ProjectItem, LogItem } from './types';
 import { Header } from './components/header/Header';
-import { ConwayBox } from './components/hero/ConwayBox';
-import { PillTabs } from './components/navigation/PillTabs';
-import { ShowcaseGrid } from './components/showcase/ShowcaseGrid';
-import { AllProjectsView } from './components/showcase/AllProjectsView';
-import { LogsList } from './components/logs/LogsList';
-import { AboutView } from './components/about/AboutView';
 import { Footer } from './components/footer/Footer';
+import { HomeView } from './views/HomeView';
+import { ProductDetailView } from './views/ProductDetailView';
 import { PROJECTS as DEFAULT_PROJECTS } from './data/projects';
 import { LOGS as DEFAULT_LOGS } from './data/logs';
 
 export type Theme = 'dark' | 'light';
-export type PageView = 'home' | 'all-projects';
 
 const getApiBaseUrl = () => {
   if (typeof window !== 'undefined' && window.location.hostname) {
@@ -24,12 +20,6 @@ const getApiBaseUrl = () => {
 const API_BASE_URL = getApiBaseUrl();
 
 export default function App() {
-  const [currentPage, setCurrentPage] = useState<PageView>('home');
-  const [pageSlideDirection, setPageSlideDirection] = useState<'right' | 'left'>('right');
-
-  const [activeTab, setActiveTab] = useState<TabKey>('showcase');
-  const [tabSlideDirection, setTabSlideDirection] = useState<'right' | 'left'>('right');
-
   const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
   const [logs, setLogs] = useState<LogItem[]>(DEFAULT_LOGS);
 
@@ -54,58 +44,7 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   };
 
-  // Điều hướng chuyển trang trượt ngang không tải lại trang
-  const navigateToAllProjects = () => {
-    setPageSlideDirection('right');
-    setCurrentPage('all-projects');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({ page: 'all-projects' }, '', '#all-projects');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  const navigateToHome = () => {
-    setPageSlideDirection('left');
-    setCurrentPage('home');
-    if (typeof window !== 'undefined') {
-      window.history.pushState({ page: 'home' }, '', window.location.pathname);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  };
-
-  // Hỗ trợ nút Back / Forward của trình duyệt
-  useEffect(() => {
-    const handlePopState = (e: PopStateEvent) => {
-      if (e.state?.page === 'all-projects' || window.location.hash === '#all-projects') {
-        setPageSlideDirection('right');
-        setCurrentPage('all-projects');
-      } else {
-        setPageSlideDirection('left');
-        setCurrentPage('home');
-      }
-    };
-
-    if (typeof window !== 'undefined' && window.location.hash === '#all-projects') {
-      setCurrentPage('all-projects');
-    }
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, []);
-
-  // Chuyển tab nội bộ kèm hiệu ứng trượt ngang
-  const handleTabChange = (newTab: TabKey) => {
-    if (newTab === activeTab) return;
-    const tabOrder: Record<TabKey, number> = { showcase: 0, logs: 1, about: 2 };
-    if (tabOrder[newTab] > tabOrder[activeTab]) {
-      setTabSlideDirection('right');
-    } else {
-      setTabSlideDirection('left');
-    }
-    setActiveTab(newTab);
-  };
-
-  // State chuyển hướng khi user click vào sản phẩm
+  // State chuyển hướng khi user click xem QR demo
   const [redirectTarget, setRedirectTarget] = useState<{ name: string; url: string } | null>(null);
 
   useEffect(() => {
@@ -145,11 +84,6 @@ export default function App() {
       name: project.name,
       url: project.url,
     });
-    // Nếu đang ở trang All Projects thì trượt nhẹ về Home để xem QR
-    if (currentPage !== 'home') {
-      setPageSlideDirection('left');
-      setCurrentPage('home');
-    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -158,59 +92,38 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center transition-colors">
-      <div className="w-full max-w-[720px] mx-auto space-y-6">
-        {/* Header với nút bật tắt Light / Dark */}
-        <Header theme={theme} onToggleTheme={toggleTheme} />
+    <BrowserRouter>
+      <div className="min-h-screen bg-dot-grid py-10 px-4 flex flex-col items-center transition-colors">
+        <div className="w-full max-w-[720px] mx-auto space-y-6">
+          {/* Header với nút bật tắt Light / Dark */}
+          <Header theme={theme} onToggleTheme={toggleTheme} />
 
-        {/* Nội dung trang: Home hoặc Kho Tất Cả Dự Án với animation trượt ngang */}
-        <div
-          key={currentPage}
-          className={pageSlideDirection === 'right' ? 'animate-page-slide-in-right' : 'animate-page-slide-in-left'}
-        >
-          {currentPage === 'home' ? (
-            <div className="space-y-6">
-              {/* Hộp vuông Conway's Game of Life + Tụ hạt thành QR khi click sản phẩm */}
-              <ConwayBox
-                theme={theme}
-                redirectTarget={redirectTarget}
-                onCancelRedirect={handleCancelRedirect}
-              />
+          {/* Router điều hướng đa trang chuẩn Water.css / Nothing OS */}
+          <Routes>
+            <Route
+              path="/"
+              element={
+                <HomeView
+                  theme={theme}
+                  projects={projects}
+                  logs={logs}
+                  onSelectProject={handleSelectProject}
+                  redirectTarget={redirectTarget}
+                  onCancelRedirect={handleCancelRedirect}
+                />
+              }
+            />
+            <Route
+              path="/products/:slug"
+              element={<ProductDetailView apiBaseUrl={API_BASE_URL} />}
+            />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
 
-              {/* Navigation Tabs */}
-              <PillTabs activeTab={activeTab} onTabChange={handleTabChange} />
-
-              {/* Tab Content với hiệu ứng trượt ngang không cần load trang */}
-              <div
-                key={activeTab}
-                className={tabSlideDirection === 'right' ? 'animate-slide-from-right' : 'animate-slide-from-left'}
-              >
-                {activeTab === 'showcase' && (
-                  <ShowcaseGrid
-                    projects={projects}
-                    onSelectProject={handleSelectProject}
-                    onViewMore={navigateToAllProjects}
-                  />
-                )}
-                {activeTab === 'logs' && <LogsList logs={logs} />}
-                {activeTab === 'about' && <AboutView />}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {/* Trang Tất Cả Dự Án (All Projects View) ngay trên web này */}
-              <AllProjectsView
-                projects={projects}
-                onBack={navigateToHome}
-                onSelectProject={handleSelectProject}
-              />
-            </div>
-          )}
+          {/* Footer */}
+          <Footer />
         </div>
-
-        {/* Footer */}
-        <Footer />
       </div>
-    </div>
+    </BrowserRouter>
   );
 }

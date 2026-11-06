@@ -33,8 +33,8 @@ export const AllProjectsView: React.FC<AllProjectsViewProps> = ({
       const matchSearch =
         searchQuery.trim() === '' ||
         p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.description.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.tech.toLowerCase().includes(searchQuery.toLowerCase());
+        (p.description || p.short_description || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (p.tech || '').toLowerCase().includes(searchQuery.toLowerCase());
       return matchTag && matchSearch;
     });
   }, [projects, selectedTag, searchQuery]);

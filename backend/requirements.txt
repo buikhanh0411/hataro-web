@@ -1,0 +1,7 @@
+asgiref==3.13.0
+django==6.1.2
+django-cors-headers==4.9.0
+django-types==0.24.0
+pillow==13.0.0
+sqlparse==0.6.1
+types-psycopg2==2.9.21.20261030

@@ -42,6 +42,45 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
   const [displayMode, setDisplayMode] = useState<DisplayMode>('conway');
   const [countdown, setCountdown] = useState<number>(10);
 
+  const isPointerDownRef = useRef(false);
+  const hasDraggedRef = useRef(false);
+
+  const paintAtPointer = useCallback((e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cx = Math.floor(((e.clientX - rect.left) / rect.width) * GRID_SIZE);
+    const cy = Math.floor(((e.clientY - rect.top) / rect.height) * GRID_SIZE);
+    const grid = gridRef.current;
+
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (Math.random() < 0.8) {
+          const gx = (cx + dx + GRID_SIZE) % GRID_SIZE;
+          const gy = (cy + dy + GRID_SIZE) % GRID_SIZE;
+          grid[gy * GRID_SIZE + gx] = 1;
+        }
+      }
+    }
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (redirectTarget || displayMode !== 'conway') return;
+    isPointerDownRef.current = true;
+    hasDraggedRef.current = false;
+    paintAtPointer(e);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!isPointerDownRef.current || displayMode !== 'conway' || redirectTarget) return;
+    hasDraggedRef.current = true;
+    paintAtPointer(e);
+  };
+
+  const handlePointerUp = () => {
+    isPointerDownRef.current = false;
+  };
+
   // Bảng màu thích ứng theo Theme Sáng / Tối
   const colors = useMemo(() => {
     const isDark = theme === 'dark';
@@ -196,14 +235,53 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
     return cancel;
   }, [colors]);
 
-  // 1. VÒNG LẶP CONWAY GAME OF LIFE (Chạy khi ở mode conway và không có chuyển hướng / animation)
+// Các mô hình thực thể Conway huyền thoại có khả năng sinh sôi bùng nổ, phá vỡ vòng lặp vô tận
+const R_PENTOMINO = [
+  [1, 0], [2, 0],
+  [0, 1], [1, 1],
+  [1, 2],
+]; // Methuselah sống hơn 1.100 thế hệ không ngừng biến hình
+
+const ACORN = [
+  [1, 0],
+  [3, 1],
+  [0, 2], [1, 2], [4, 2], [5, 2], [6, 2],
+]; // Methuselah sống 5.206 thế hệ và bắn ra 13 phi thuyền Glider
+
+const GLIDER = [
+  [1, 0],
+  [2, 1],
+  [0, 2], [1, 2], [2, 2],
+]; // Phi thuyền lướt bay chéo màn hình
+
+const LWSS = [
+  [0, 0], [3, 0],
+  [4, 1],
+  [0, 2], [4, 2],
+  [1, 3], [2, 3], [3, 3], [4, 3],
+]; // Phi thuyền không gian bay ngang tốc độ cao
+
+const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, startY: number) => {
+  for (let i = 0; i < pattern.length; i++) {
+    const px = (startX + pattern[i][0] + GRID_SIZE) % GRID_SIZE;
+    const py = (startY + pattern[i][1] + GRID_SIZE) % GRID_SIZE;
+    grid[py * GRID_SIZE + px] = 1;
+  }
+};
+
+  // 1. VÒNG LẶP CONWAY GAME OF LIFE VĨNH CỬU KHÔNG BỊ LẶP (Chạy khi ở mode conway và không có chuyển hướng / animation)
   useEffect(() => {
     if (redirectTarget || displayMode !== 'conway') return;
 
     isRunningRef.current = true;
     let animationFrameId: number;
     let lastTick = performance.now();
-    const TICK_INTERVAL = 90; // 11 fps mượt mà
+    const TICK_INTERVAL = 85; // ~12 fps nhịp nhàng
+
+    // Hệ thống theo dõi chu kỳ lặp để chống nhàm chán (Anti-Oscillator Loop Breaker)
+    const hashHistory: number[] = [];
+    let loopRepeatCount = 0;
+    let ticksSinceCosmicBurst = 0;
 
     const countNeighbors = (grid: Uint8Array, x: number, y: number): number => {
       let count = 0;
@@ -226,6 +304,7 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
         const nextGrid = new Uint8Array(GRID_SIZE * GRID_SIZE);
         let totalAlive = 0;
         let changes = 0;
+        let stateHash = 0;
 
         for (let y = 0; y < GRID_SIZE; y++) {
           const rowOffset = y * GRID_SIZE;
@@ -237,21 +316,71 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
             if (isAlive && (neighbors === 2 || neighbors === 3)) {
               nextGrid[idx] = 1;
               totalAlive++;
+              stateHash = (stateHash * 31 + idx) | 0;
             } else if (!isAlive && neighbors === 3) {
               nextGrid[idx] = 1;
               totalAlive++;
               changes++;
+              stateHash = (stateHash * 31 + idx) | 0;
             }
           }
         }
 
-        // Tự động gieo thêm mầm sống nếu bị thoái hoá
-        if (totalAlive < 80 || changes === 0) {
-          for (let i = 0; i < 150; i++) {
-            const rx = Math.floor(Math.random() * GRID_SIZE);
-            const ry = Math.floor(Math.random() * GRID_SIZE);
-            nextGrid[ry * GRID_SIZE + rx] = 1;
+        // Ghi lại lịch sử hash của các khung hình gần nhất
+        hashHistory.push(stateHash);
+        if (hashHistory.length > 32) hashHistory.shift();
+
+        // Kiểm tra xem có bị kẹt vào vòng lặp chu kỳ 1, 2 (Blinker), 3 (Pulsar) hoặc 4 khung hình không
+        const hLen = hashHistory.length;
+        const isOscillating =
+          hLen >= 8 &&
+          (hashHistory[hLen - 1] === hashHistory[hLen - 2] || // Tĩnh (chu kỳ 1)
+           hashHistory[hLen - 1] === hashHistory[hLen - 3] || // Đảo 2 nhịp (Blinker)
+           hashHistory[hLen - 1] === hashHistory[hLen - 4] || // Đảo 3 nhịp (Pulsar)
+           hashHistory[hLen - 1] === hashHistory[hLen - 5]);   // Đảo 4 nhịp
+
+        if (isOscillating) {
+          loopRepeatCount++;
+        } else {
+          loopRepeatCount = Math.max(0, loopRepeatCount - 1);
+        }
+
+        ticksSinceCosmicBurst++;
+
+        // PHÁ VỠ VÒNG LẶP & TẠO SỰ SỐNG MỚI BẤT TẬN:
+        // 1. Nếu bị lặp chu kỳ > 14 ticks (~1.2 giây)
+        // 2. Hoặc số lượng tế bào chết dần < 90
+        // 3. Hoặc định kỳ mỗi ~130 ticks (~11 giây) bắn tia vũ trụ mang mầm sống mới
+        const isStuckInLoop = loopRepeatCount >= 14;
+        const isDepleted = totalAlive < 90;
+        const isPeriodicWave = ticksSinceCosmicBurst >= 130;
+
+        if (isStuckInLoop || isDepleted || isPeriodicWave) {
+          const rx = Math.floor(Math.random() * (GRID_SIZE - 16)) + 8;
+          const ry = Math.floor(Math.random() * (GRID_SIZE - 16)) + 8;
+
+          const seedChoice = Math.floor(Math.random() * 4);
+          if (seedChoice === 0) {
+            spawnPattern(nextGrid, R_PENTOMINO, rx, ry);
+          } else if (seedChoice === 1) {
+            spawnPattern(nextGrid, ACORN, rx, ry);
+          } else if (seedChoice === 2) {
+            spawnPattern(nextGrid, GLIDER, rx, ry);
+          } else {
+            spawnPattern(nextGrid, LWSS, rx, ry);
           }
+
+          // Bổ sung thêm chùm phân tử nếu quần thể quá thưa thớt
+          if (isDepleted) {
+            for (let i = 0; i < 70; i++) {
+              const cx = Math.floor(Math.random() * GRID_SIZE);
+              const cy = Math.floor(Math.random() * GRID_SIZE);
+              nextGrid[cy * GRID_SIZE + cx] = 1;
+            }
+          }
+
+          loopRepeatCount = 0;
+          ticksSinceCosmicBurst = 0;
         }
 
         gridRef.current = nextGrid;
@@ -586,15 +715,25 @@ export const ConwayBox: React.FC<ConwayBoxProps> = ({
 
       {/* HỘP VUÔNG PIXEL MATRIX: Dùng chung 1 Canvas với 96x96 = 9,216 ô pixel */}
       <div
-        onClick={handleToggleMode}
+        onClick={() => {
+          if (hasDraggedRef.current) {
+            hasDraggedRef.current = false;
+            return;
+          }
+          handleToggleMode();
+        }}
         className="relative rounded-xl border-2 border-[var(--border-main)] hover:border-[var(--accent)] p-1 bg-[var(--bg-subtle)] shadow-inner cursor-pointer transition-colors group"
-        title="Click để chuyển đổi Conway / Logo"
+        title="Click để chuyển đổi Conway / Logo, hoặc rê chuột để vẽ thêm tế bào sống"
       >
         <canvas
           ref={canvasRef}
           width={GRID_SIZE * CELL_SIZE}
           height={GRID_SIZE * CELL_SIZE}
-          className="w-[280px] h-[280px] sm:w-[384px] sm:h-[384px] rounded-lg block touch-none"
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerLeave={handlePointerUp}
+          className="w-[280px] h-[280px] sm:w-[384px] sm:h-[384px] rounded-lg block touch-none cursor-crosshair"
         />
 
         {/* Nút chỉ báo tinh tế ở góc khi hover */}

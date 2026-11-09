@@ -1,43 +1,41 @@
 import React from 'react';
 import { ArrowRight } from 'lucide-react';
-import { ProjectItem } from '../../types';
-import { ProjectCard } from './ProjectCard';
+import { useNavigate } from 'react-router-dom';
+import { ToolItem } from '../../types';
+import { ToolCard } from './ToolCard';
 
 interface ShowcaseGridProps {
-  projects: ProjectItem[];
-  onSelectProject: (project: ProjectItem) => void;
-  onViewMore: () => void;
+  tools: ToolItem[];
+  onSelectTool: (tool: ToolItem) => void;
 }
 
 export const ShowcaseGrid: React.FC<ShowcaseGridProps> = ({
-  projects,
-  onSelectProject,
-  onViewMore,
+  tools,
+  onSelectTool,
 }) => {
-  // Chỉ hiển thị 4 sản phẩm nổi bật ở trang chủ
-  const featuredProjects = projects.slice(0, 4);
+  const navigate = useNavigate();
+  const featuredTools = tools.slice(0, 4);
 
   return (
     <main className="space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {featuredProjects.map((project) => (
-          <ProjectCard
-            key={project.id}
-            project={project}
-            onSelectProject={onSelectProject}
+        {featuredTools.map((tool) => (
+          <ToolCard
+            key={tool.id}
+            tool={tool}
+            onSelectTool={onSelectTool}
           />
         ))}
       </div>
 
-      {/* Nút Xem thêm chuyển sang trang kho dự án ngay trong web này */}
       <div className="pt-2 flex justify-center">
         <button
           type="button"
-          onClick={onViewMore}
-          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-[var(--border-main)] hover:border-[var(--accent)] bg-[var(--bg-card)] hover:bg-[var(--bg-card-hover)] text-xs text-[var(--text-main)] hover:text-[var(--accent)] font-mono transition-all group shadow-sm hover:shadow-[var(--card-shadow)] cursor-pointer"
+          onClick={() => navigate('/tools')}
+          className="inline-flex items-center gap-2 px-4 py-2 border border-[var(--border-main)] hover:border-[var(--accent)] text-xs text-[var(--text-main)] hover:text-[var(--accent)] font-mono transition-colors group cursor-pointer tracking-wider"
         >
-          <span>Xem thêm dự án ({projects.length})</span>
-          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform text-[var(--accent)]" />
+          <span>Tất cả ({tools.length})</span>
+          <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
         </button>
       </div>
     </main>

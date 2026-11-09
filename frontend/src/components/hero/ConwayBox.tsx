@@ -702,15 +702,15 @@ const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, sta
   };
 
   return (
-    <div className="border border-[var(--border-main)] rounded-2xl p-5 bg-[var(--bg-card)] backdrop-blur shadow-[var(--card-shadow)] flex flex-col items-center space-y-4 transition-colors">
+    <div className="border border-[var(--border-main)] p-5 bg-[var(--bg-card)] backdrop-blur shadow-[var(--card-shadow)] flex flex-col items-center space-y-4 transition-colors">
       
-      {/* Chỉ để chữ "notthing :))" trên đầu theo đúng yêu cầu */}
+      {/* Chỉ để chữ "notthing" trên đầu theo đúng yêu cầu */}
       <div
         onClick={handleToggleMode}
         className="w-full text-center text-xs tracking-widest text-[var(--text-main)] font-mono select-none cursor-pointer hover:text-[var(--accent)] transition-colors"
         title="Bấm để chuyển đổi giữa Conway và Logo"
       >
-        notthing :))
+        notthing
       </div>
 
       {/* HỘP VUÔNG PIXEL MATRIX: Dùng chung 1 Canvas với 96x96 = 9,216 ô pixel */}
@@ -722,7 +722,7 @@ const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, sta
           }
           handleToggleMode();
         }}
-        className="relative rounded-xl border-2 border-[var(--border-main)] hover:border-[var(--accent)] p-1 bg-[var(--bg-subtle)] shadow-inner cursor-pointer transition-colors group"
+        className="relative border-2 border-[var(--border-main)] hover:border-[var(--accent)] p-1 bg-[var(--bg-subtle)] shadow-inner cursor-pointer transition-colors group"
         title="Click để chuyển đổi Conway / Logo, hoặc rê chuột để vẽ thêm tế bào sống"
       >
         <canvas
@@ -733,12 +733,12 @@ const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, sta
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
           onPointerLeave={handlePointerUp}
-          className="w-[280px] h-[280px] sm:w-[384px] sm:h-[384px] rounded-lg block touch-none cursor-crosshair"
+          className="w-[280px] h-[280px] sm:w-[384px] sm:h-[384px] block touch-none cursor-crosshair"
         />
 
         {/* Nút chỉ báo tinh tế ở góc khi hover */}
         {!redirectTarget && (
-          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-main)] text-[var(--text-muted)] pointer-events-none flex items-center gap-1 text-[10px] font-mono shadow-sm">
+          <div className="absolute top-2.5 right-2.5 opacity-0 group-hover:opacity-100 transition-opacity p-1.5 bg-[var(--bg-card)] border border-[var(--border-main)] text-[var(--text-muted)] pointer-events-none flex items-center gap-1 text-[10px] font-mono shadow-sm">
             {displayMode === 'logo' ? (
               <>
                 <RefreshCw className="w-3 h-3 text-[var(--accent)]" />
@@ -756,16 +756,16 @@ const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, sta
 
       {/* THÔNG BÁO CHUYỂN HƯỚNG 10 GIÂY VÀ HIỆN LINK KHI USER BẤM SẢN PHẨM */}
       {redirectTarget && (
-        <div className="w-full p-3.5 rounded-xl border border-[var(--accent)]/50 bg-[var(--bg-main)] text-xs space-y-2 animate-fade-in font-mono shadow-sm">
+        <div className="w-full p-3.5 border border-[var(--accent)]/50 bg-[var(--bg-main)] text-xs space-y-2 animate-fade-in font-mono shadow-sm">
           <div className="flex justify-between items-center text-[var(--text-heading)] font-bold">
             <span className="flex items-center gap-1.5 text-[var(--accent)]">
-              <span className="w-2 h-2 rounded-full bg-[var(--accent)] animate-ping" />
-              Đang chuyển hướng sau {countdown} giây...
+              <span className="w-2 h-2 bg-[var(--accent)] animate-ping" />
+              Chuyển hướng sau {countdown}s
             </span>
             <button
               onClick={handleSmoothCancelRedirect}
               type="button"
-              className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)] transition-colors cursor-pointer"
+              className="p-1 hover:bg-[var(--bg-subtle)] text-[var(--text-muted)] hover:text-[var(--text-heading)] transition-colors cursor-pointer"
               title="Hủy chuyển hướng"
             >
               <X className="w-4 h-4" />
@@ -773,7 +773,7 @@ const spawnPattern = (grid: Uint8Array, pattern: number[][], startX: number, sta
           </div>
 
           <div className="text-[11px] text-[var(--text-main)] truncate flex items-center gap-1.5">
-            <span className="text-[var(--text-muted)]">REDIRECT:</span>
+            
             <a
               href={redirectTarget.url}
               target="_blank"

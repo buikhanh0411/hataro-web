@@ -1,27 +1,38 @@
-import { useState, useEffect } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { ProjectItem, LogItem } from './types';
+import type { ToolItem } from './types';
 import { Header } from './components/header/Header';
 import { Footer } from './components/footer/Footer';
-import { HomeView } from './views/HomeView';
-import { ProductDetailView } from './views/ProductDetailView';
-import { PROJECTS as DEFAULT_PROJECTS } from './data/projects';
-import { LOGS as DEFAULT_LOGS } from './data/logs';
+import { AuthProvider } from './context/AuthContext';
+import { TOOLS as DEFAULT_TOOLS } from './data/tools';
+
+const HomeView = lazy(() => import('./views/HomeView').then((m) => ({ default: m.HomeView })));
+const ToolDetailView = lazy(() =>
+  import('./views/ToolDetailView').then((m) => ({ default: m.ToolDetailView })),
+);
+const AllToolsView = lazy(() =>
+  import('./views/AllToolsView').then((m) => ({ default: m.AllToolsView })),
+);
+const AboutView = lazy(() => import('./views/AboutView').then((m) => ({ default: m.AboutView })));
+const AuthView = lazy(() => import('./views/AuthView').then((m) => ({ default: m.AuthView })));
+const UserProfileView = lazy(() =>
+  import('./views/UserProfileView').then((m) => ({ default: m.UserProfileView })),
+);
+const SocialCallbackView = lazy(() =>
+  import('./views/SocialCallbackView').then((m) => ({ default: m.SocialCallbackView })),
+);
 
 export type Theme = 'dark' | 'light';
 
-const getApiBaseUrl = () => {
-  if (typeof window !== 'undefined' && window.location.hostname) {
-    return `http://${window.location.hostname}:8000`;
-  }
-  return 'http://127.0.0.1:8000';
-};
-
-const API_BASE_URL = getApiBaseUrl();
+const PageFallback = () => (
+  <div className="py-24 flex items-center justify-center font-mono">
+    <div className="w-8 h-8 border-2 border-[var(--accent)] border-t-transparent animate-spin" />
+  </div>
+);
 
 export default function App() {
-  const [projects, setProjects] = useState<ProjectItem[]>(DEFAULT_PROJECTS);
-  const [logs, setLogs] = useState<LogItem[]>(DEFAULT_LOGS);
+  // Trang chủ dùng dữ liệu showcase tĩnh, chỉ /tools mới fetch từ API.
+  const tools = DEFAULT_TOOLS;
 
   // Quản lý Theme Sáng / Tối (lưu vào localStorage)
   const [theme, setTheme] = useState<Theme>(() => {
@@ -47,42 +58,10 @@ export default function App() {
   // State chuyển hướng khi user click xem QR demo
   const [redirectTarget, setRedirectTarget] = useState<{ name: string; url: string } | null>(null);
 
-  useEffect(() => {
-    // 1. Fetch dynamic products from Django Backend API
-    fetch(`${API_BASE_URL}/api/products/`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Network response not ok');
-        return res.json();
-      })
-      .then((data: ProjectItem[]) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setProjects(data);
-        }
-      })
-      .catch(() => {
-        // Fallback silently to DEFAULT_PROJECTS if backend is offline
-      });
-
-    // 2. Fetch dynamic logs from Django Backend API
-    fetch(`${API_BASE_URL}/api/logs/`)
-      .then((res) => {
-        if (!res.ok) throw new Error('Network response not ok');
-        return res.json();
-      })
-      .then((data: LogItem[]) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setLogs(data);
-        }
-      })
-      .catch(() => {
-        // Fallback silently to DEFAULT_LOGS if backend is offline
-      });
-  }, []);
-
-  const handleSelectProject = (project: ProjectItem) => {
+  const handleSelectTool = (tool: ToolItem) => {
     setRedirectTarget({
-      name: project.name,
-      url: project.url,
+      name: tool.name,
+      url: tool.url ?? '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -93,37 +72,57 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="min-h-screen bg-dot-grid py-6 sm:py-8 px-3 sm:px-6 flex flex-col items-center transition-colors">
-        <div className="w-full max-w-[1240px] mx-auto space-y-6">
-          {/* Header với thanh tìm kiếm, menu đa trang và nút Light / Dark */}
-          <Header theme={theme} onToggleTheme={toggleTheme} />
+      <AuthProvider>
+        <div className="min-h-screen bg-dot-grid py-6 sm:py-8 px-3 sm:px-6 flex flex-col items-center transition-colors">
+          <div className="w-full max-w-[1240px] mx-auto space-y-6">
+            {/* Header với thanh tìm kiếm, menu đa trang và nút Light / Dark */}
+            <Header theme={theme} onToggleTheme={toggleTheme} />
 
-          {/* Router điều hướng đa trang chuẩn Water.css */}
-          <Routes>
-            <Route
-              path="/"
-              element={
-                <HomeView
-                  theme={theme}
-                  projects={projects}
-                  logs={logs}
-                  onSelectProject={handleSelectProject}
-                  redirectTarget={redirectTarget}
-                  onCancelRedirect={handleCancelRedirect}
+            <Suspense fallback={<PageFallback />}>
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    <HomeView
+                      theme={theme}
+                      tools={tools}
+                      onSelectTool={handleSelectTool}
+                      redirectTarget={redirectTarget}
+                      onCancelRedirect={handleCancelRedirect}
+                    />
+                  }
                 />
-              }
-            />
-            <Route
-              path="/products/:slug"
-              element={<ProductDetailView apiBaseUrl={API_BASE_URL} />}
-            />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+                <Route
+                  path="/about"
+                  element={
+                    <div className="w-full max-w-[760px] mx-auto animate-page-slide-in-right">
+                      <AboutView />
+                    </div>
+                  }
+                />
+                <Route
+                  path="/tools"
+                  element={
+                    <div className="w-full max-w-[760px] mx-auto animate-page-slide-in-right">
+                      <AllToolsView onSelectTool={handleSelectTool} />
+                    </div>
+                  }
+                />
+                <Route path="/projects" element={<Navigate to="/tools" replace />} />
+                <Route path="/login" element={<AuthView />} />
+                <Route path="/login/callback" element={<SocialCallbackView />} />
+                <Route path="/user-profile" element={<UserProfileView />} />
+                <Route path="/tools/:slug" element={<ToolDetailView />} />
+                <Route path="/products/:slug" element={<Navigate to="/tools" replace />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
 
-          {/* Footer */}
-          <Footer />
+            {/* Footer */}
+            <Footer />
+          </div>
         </div>
-      </div>
+      </AuthProvider>
     </BrowserRouter>
   );
 }

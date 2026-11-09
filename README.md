@@ -1,6 +1,6 @@
 # ⚡ Hataro Web — Minimal Personal Portfolio & Showcase
 
-Trang portfolio cá nhân của **Bùi Khanh (Hataro)** được xây dựng theo phong cách tối giản **Nothing OS / Water.css**, tích hợp mô phỏng tế bào sống Conway Game of Life 96x96, hiệu ứng tụ hạt thành mã QR chuyển hướng và hỗ trợ kết nối mạng LAN đầy đủ.
+Trang portfolio cá nhân của **Hataro** được xây dựng theo phong cách tối giản **Nothing OS / Water.css**, tích hợp mô phỏng tế bào sống Conway Game of Life 96x96, hiệu ứng tụ hạt thành mã QR chuyển hướng và hỗ trợ kết nối mạng LAN đầy đủ.
 
 ---
 
@@ -21,10 +21,11 @@ Dự án được phân tách rõ ràng (Decoupled Fullstack):
 cd backend
 ../.venv/bin/python manage.py runserver 0.0.0.0:8000
 ```
-- Trang quản trị Admin: `http://192.168.1.14:8000/admin` (Tài khoản: `hataro` / `admin123`)
+- Trang quản trị Admin: `http://192.168.1.14:8000/admin` (tạo superuser bằng `../.venv/bin/python manage.py createsuperuser`)
 - API Endpoints:
-  - `GET /api/products/`
-  - `GET /api/logs/`
+  - `GET /api/tools/`
+  - `GET /api/tools/<slug>/`
+  - `POST /api/tools/<slug>/comments/` (JWT)
 
 ### 2. Khởi động Frontend (React)
 ```bash

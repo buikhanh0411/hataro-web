@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Sun,
@@ -7,11 +7,15 @@ import {
   X,
   Home,
   FolderGit2,
-  FileText,
   User as UserIcon,
   LogOut,
   LogIn,
+  ChevronDown,
+  Settings,
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useAuth } from '../../context/AuthContext';
+import { ProviderLogo } from './ProviderLogo';
 
 interface HeaderProps {
   theme: 'dark' | 'light';
@@ -19,17 +23,16 @@ interface HeaderProps {
 }
 
 interface NavItem {
-  key: string;
-  label: string;
+  key: 'home' | 'tools' | 'about';
   icon: React.ComponentType<{ className?: string }>;
   hash: string;
+  route?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { key: 'home', label: 'Trang chủ', icon: Home, hash: '' },
-  { key: 'projects', label: 'Dự án', icon: FolderGit2, hash: '#all-projects' },
-  { key: 'logs', label: 'Nhật ký', icon: FileText, hash: '#logs' },
-  { key: 'about', label: 'Về tôi', icon: UserIcon, hash: '#about' },
+  { key: 'home', icon: Home, hash: '' },
+  { key: 'tools', icon: FolderGit2, hash: '', route: '/tools' },
+  { key: 'about', icon: UserIcon, hash: '', route: '/about' },
 ];
 
 export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
@@ -38,9 +41,11 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
   const navigate = useNavigate();
 
   // Auth state
-  const [currentUser, setCurrentUser] = useState<string | null>(() => {
-    return typeof window !== 'undefined' ? localStorage.getItem('hataro_user') : null;
-  });
+  const { username: currentUser, provider, profile, logout } = useAuth();
+  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const { t, i18n } = useTranslation();
 
   const [activeHash, setActiveHash] = useState(() => {
     return typeof window !== 'undefined' ? window.location.hash : '';
@@ -49,7 +54,6 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
   useEffect(() => {
     const handleHash = () => {
       setActiveHash(window.location.hash);
-      setCurrentUser(localStorage.getItem('hataro_user'));
     };
     window.addEventListener('hashchange', handleHash);
     window.addEventListener('popstate', handleHash);
@@ -61,13 +65,22 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
     };
   }, []);
 
-  const handleNavClick = (hash: string) => {
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [profile?.avatar_url]);
+
+  const handleNavClick = (item: NavItem) => {
     setMobileMenuOpen(false);
+    if (item.route) {
+      navigate(item.route);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (location.pathname !== '/') {
-      navigate('/' + hash);
+      navigate('/' + item.hash);
     } else {
-      if (hash) {
-        window.location.hash = hash;
+      if (item.hash) {
+        window.location.hash = item.hash;
       } else {
         window.history.pushState(null, '', '/');
         window.dispatchEvent(new PopStateEvent('popstate'));
@@ -77,12 +90,33 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('hataro_token');
-    localStorage.removeItem('hataro_user');
-    setCurrentUser(null);
+    logout();
   };
 
+  useEffect(() => {
+    if (!userMenuOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setUserMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [userMenuOpen]);
+
   const isNavActive = (item: NavItem) => {
+    if (item.route) {
+      return location.pathname === item.route;
+    }
     if (location.pathname !== '/') return false;
     if (item.hash === '') {
       return activeHash === '' || activeHash === '#' || activeHash === '#home';
@@ -92,103 +126,182 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
 
   return (
     <header className="border-b border-[var(--border-main)] pb-2.5 font-mono text-xs transition-colors">
-      {/* Single Compact Slim Row */}
       <div className="flex justify-between items-center gap-2">
-        {/* Left: Brand Logo */}
         <Link
           to="/"
-          onClick={() => handleNavClick('')}
+          onClick={() => handleNavClick(NAV_ITEMS[0])}
           className="flex items-center gap-2 group cursor-pointer shrink-0"
         >
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="text-xs font-bold tracking-wider text-[var(--text-heading)] group-hover:text-[var(--accent)] transition-colors uppercase">
-            Bùi Khanh
-          </span>
-          <span className="text-[10px] text-[var(--text-muted)] group-hover:text-[var(--accent)] transition-colors hidden sm:inline">
-            // 01
+          <span className="w-2 h-2 bg-[var(--accent)]" />
+          <span className="text-xs font-bold tracking-wider text-[var(--text-heading)] group-hover:text-[var(--accent)] transition-colors">
+            Hataro
           </span>
         </Link>
 
-        {/* Center: Compact Nav Items */}
-        <nav className="hidden md:flex items-center gap-1 bg-[var(--bg-card)] px-1.5 py-1 rounded-xl border border-[var(--border-main)] shadow-2xs">
+        <nav className="hidden md:flex items-center gap-1">
           {NAV_ITEMS.map((item) => {
             const active = isNavActive(item);
             return (
               <button
                 key={item.key}
                 type="button"
-                onClick={() => handleNavClick(item.hash)}
-                className={`px-3 py-1 rounded-lg transition-all cursor-pointer text-xs ${
+                onClick={() => handleNavClick(item)}
+                className={`px-3 py-1 transition-colors cursor-pointer text-xs tracking-wide ${
                   active
-                    ? 'bg-[var(--accent)] text-white font-semibold shadow-xs'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-card-hover)]'
+                    ? 'bg-[var(--accent)] text-white font-semibold'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'
                 }`}
               >
-                {item.label}
+                {t(item.key)}
               </button>
             );
           })}
         </nav>
 
-        {/* Right: Theme Toggle & Auth Badge */}
         <div className="flex items-center gap-1.5 text-xs">
           {currentUser ? (
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[var(--border-main)] bg-[var(--bg-card)] text-[11px]">
-              <span className="text-[var(--text-heading)] font-semibold truncate max-w-[80px]">
-                {currentUser}
-              </span>
+            <div className="relative" ref={menuRef}>
               <button
                 type="button"
-                onClick={handleLogout}
-                className="text-red-400 hover:text-red-300 p-0.5 cursor-pointer ml-1"
-                title="Đăng xuất"
+                onClick={() => setUserMenuOpen((prev) => !prev)}
+                className="flex items-center gap-1.5 px-2 py-0.5 border border-[var(--border-main)] hover:border-[var(--accent)] text-[11px] cursor-pointer transition-colors"
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
               >
-                <LogOut className="w-3 h-3" />
+                {profile?.avatar_url && !avatarFailed ? (
+                  <img
+                    src={profile.avatar_url}
+                    alt={currentUser}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarFailed(true)}
+                    className="w-4 h-4 object-cover border border-[var(--border-main)]"
+                  />
+                ) : (
+                  <ProviderLogo provider={provider} />
+                )}
+                <span className="text-[var(--text-heading)] font-semibold truncate max-w-[80px]">
+                  {profile?.display_name || currentUser}
+                </span>
+                <ChevronDown
+                  className={`w-3 h-3 text-[var(--text-muted)] transition-transform ${
+                    userMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+
+              {userMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full mt-1 z-50 w-48 border border-[var(--border-main)] bg-[var(--bg-card)] shadow-lg font-mono text-[11px]"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      navigate('/user-profile');
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-left text-[var(--text-main)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-heading)] cursor-pointer transition-colors"
+                  >
+                    <UserIcon className="w-3 h-3" />
+                    {t('profile')}
+                  </button>
+
+                  <div className="border-t border-[var(--border-main)] px-3 py-2 space-y-2">
+                    <div className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
+                      <Settings className="w-3 h-3" />
+                      {t('settings')}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">{t('theme')}</span>
+                      <button
+                        type="button"
+                        onClick={onToggleTheme}
+                        className="flex items-center gap-1 px-1.5 py-0.5 border border-[var(--border-main)] hover:border-[var(--accent)] cursor-pointer"
+                      >
+                        {theme === 'dark' ? (
+                          <Moon className="w-3 h-3" />
+                        ) : (
+                          <Sun className="w-3 h-3" />
+                        )}
+                        {theme === 'dark' ? t('dark') : t('light')}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[var(--text-muted)]">{t('language')}</span>
+                      <div className="flex border border-[var(--border-main)]">
+                        {(['vi', 'en'] as const).map((code) => (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => i18n.changeLanguage(code)}
+                            className={`px-1.5 py-0.5 cursor-pointer transition-colors ${
+                              i18n.language === code
+                                ? 'bg-[var(--accent)] text-white font-semibold'
+                                : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'
+                            }`}
+                          >
+                            {code.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setUserMenuOpen(false);
+                      handleLogout();
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 text-left text-[var(--text-main)] hover:bg-[var(--bg-subtle)] hover:text-red-400 border-t border-[var(--border-main)] cursor-pointer transition-colors"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    {t('logout')}
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             <button
               type="button"
-              onClick={() => handleNavClick('#all-projects')}
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-[var(--border-main)] hover:border-[var(--accent)] bg-[var(--bg-card)] text-[var(--text-main)] hover:text-[var(--accent)] text-[11px] transition-all cursor-pointer"
+              onClick={() => navigate('/login')}
+              className="p-1.5 text-[var(--text-main)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+              title="Đăng nhập"
             >
-              <LogIn className="w-3 h-3" />
-              <span>Đăng nhập</span>
+              <LogIn className="w-4 h-4" />
             </button>
           )}
 
-          {/* Theme Toggle Button */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="p-1.5 rounded-lg border border-[var(--border-main)] hover:border-[var(--accent)] bg-[var(--bg-card)] text-[var(--text-main)] hover:text-[var(--accent)] transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-            title={theme === 'dark' ? 'Chuyển sang chế độ Sáng' : 'Chuyển sang chế độ Tối'}
+            className="p-1.5 text-[var(--text-main)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+            title={theme === 'dark' ? 'Chế độ sáng' : 'Chế độ tối'}
           >
             {theme === 'dark' ? (
-              <Sun className="w-3.5 h-3.5 text-amber-400" />
+              <Sun className="w-4 h-4" />
             ) : (
-              <Moon className="w-3.5 h-3.5 text-indigo-500" />
+              <Moon className="w-4 h-4" />
             )}
-            <span className="text-[10px] font-semibold uppercase hidden sm:inline">
-              {theme}
-            </span>
           </button>
 
-          {/* Mobile Hamburger Button */}
           <button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
-            className="md:hidden p-1.5 rounded-lg border border-[var(--border-main)] text-[var(--text-main)] hover:text-[var(--accent)] cursor-pointer"
-            aria-label="Toggle menu"
+            className="md:hidden p-1.5 text-[var(--text-main)] hover:text-[var(--accent)] cursor-pointer"
+            aria-label="Menu"
           >
             {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
           </button>
         </div>
       </div>
 
-      {/* Mobile Drawer Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden mt-2 rounded-xl border border-[var(--border-main)] bg-[var(--bg-card)] p-2 space-y-1 animate-page-slide-in-right shadow-xl">
+        <div className="md:hidden mt-2 border border-[var(--border-main)] bg-[var(--bg-card)] p-1">
           {NAV_ITEMS.map((item) => {
             const active = isNavActive(item);
             const Icon = item.icon;
@@ -196,15 +309,15 @@ export const Header: React.FC<HeaderProps> = ({ theme, onToggleTheme }) => {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => handleNavClick(item.hash)}
-                className={`w-full flex items-center gap-2 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left text-xs ${
+                onClick={() => handleNavClick(item)}
+                className={`w-full flex items-center gap-2 px-3 py-2 transition-colors cursor-pointer text-left text-xs ${
                   active
                     ? 'bg-[var(--accent)] text-white font-semibold'
-                    : 'text-[var(--text-muted)] hover:text-[var(--text-heading)] hover:bg-[var(--bg-subtle)]'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-heading)]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{item.label}</span>
+                <span>{t(item.key)}</span>
               </button>
             );
           })}

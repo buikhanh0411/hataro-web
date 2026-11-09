@@ -1,6 +1,6 @@
 export type ProjectStatus = 'LIVE' | 'ACTIVE' | 'RELEASE' | 'BETA';
 
-export interface ProjectItem {
+export interface ToolItem {
   id: string | number;
   name: string;
   title?: string;
@@ -13,57 +13,49 @@ export interface ProjectItem {
   short_description?: string;
   tech?: string;
   linkText: string;
-  url: string;
+  url?: string;
   is_paid?: boolean;
   price?: number;
-  demo_url?: string;
   github_url?: string;
 }
 
-export interface ProductImageItem {
+export interface ToolImageItem {
   id: number;
   image_url: string;
   caption: string;
   order: number;
 }
 
-export interface ProductSpecItem {
+export interface ToolSpecItem {
   id: number;
   spec_key: string;
   spec_value: string;
   order: number;
 }
 
-export interface ProductChangelogItem {
+export interface ToolChangelogItem {
   id: number;
   version: string;
   notes: string;
   release_date: string;
 }
 
-export interface ProductCommentItem {
+export interface ToolCommentItem {
   id: number;
   author: string;
   content: string;
   created_at: string;
 }
 
-export interface ProductDetailItem extends ProjectItem {
+export interface ToolDetailItem extends ToolItem {
   slug: string;
   detailed_content: string;
-  images: ProductImageItem[];
-  specs: ProductSpecItem[];
-  changelogs: ProductChangelogItem[];
-  comments: ProductCommentItem[];
+  images: ToolImageItem[];
+  specs: ToolSpecItem[];
+  changelogs: ToolChangelogItem[];
+  comments: ToolCommentItem[];
   created_at?: string;
   updated_at?: string;
-}
-
-export interface LogItem {
-  id: string;
-  tag: string;
-  title: string;
-  date: string;
 }
 
 export interface SocialContact {
@@ -73,6 +65,4 @@ export interface SocialContact {
   url: string;
   iconName: 'github' | 'facebook' | 'mail';
 }
-
-export type TabKey = 'showcase' | 'logs' | 'about';
 

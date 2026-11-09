@@ -1,9 +1,9 @@
 export const API_BASE_URL = (() => {
   const fromEnv = import.meta.env?.VITE_API_BASE_URL;
   if (fromEnv) return fromEnv;
-  if (typeof window !== 'undefined' && window.location.hostname) {
-    return `http://${window.location.hostname}`;
-  }
+  // Production: same-origin (Nginx proxy /api -> Django), tranh mixed-content khi trang chay https.
+  if (import.meta.env.PROD) return '';
+  // Dev: Vite (5173) goi backend truc tiep (8000).
   return 'http://127.0.0.1:8000';
 })();
 

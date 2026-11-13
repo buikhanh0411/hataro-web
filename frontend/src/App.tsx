@@ -6,25 +6,25 @@ import { AuthProvider } from './features/auth';
 import { TOOLS as DEFAULT_TOOLS } from './data/tools';
 
 const HomeView = lazy(() =>
-  import('./features/tools').then((m) => ({ default: m.HomeView })),
+  import('./features/tools/views/HomeView').then((m) => ({ default: m.HomeView })),
 );
 const ToolDetailView = lazy(() =>
-  import('./features/tools').then((m) => ({ default: m.ToolDetailView })),
+  import('./features/tools/views/ToolDetailView').then((m) => ({ default: m.ToolDetailView })),
 );
 const AllToolsView = lazy(() =>
-  import('./features/tools').then((m) => ({ default: m.AllToolsView })),
+  import('./features/tools/views/AllToolsView').then((m) => ({ default: m.AllToolsView })),
 );
 const AboutView = lazy(() =>
-  import('./features/about').then((m) => ({ default: m.AboutView })),
+  import('./features/about/views/AboutView').then((m) => ({ default: m.AboutView })),
 );
 const AuthView = lazy(() =>
-  import('./features/auth').then((m) => ({ default: m.AuthView })),
+  import('./features/auth/views/AuthView').then((m) => ({ default: m.AuthView })),
 );
 const UserProfileView = lazy(() =>
-  import('./features/profile').then((m) => ({ default: m.UserProfileView })),
+  import('./features/profile/views/UserProfileView').then((m) => ({ default: m.UserProfileView })),
 );
 const SocialCallbackView = lazy(() =>
-  import('./features/auth').then((m) => ({ default: m.SocialCallbackView })),
+  import('./features/auth/views/SocialCallbackView').then((m) => ({ default: m.SocialCallbackView })),
 );
 
 export type Theme = 'dark' | 'light';

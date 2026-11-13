@@ -1,25 +1,30 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import type { ToolItem } from './types';
-import { Header } from './components/header/Header';
-import { Footer } from './components/footer/Footer';
-import { AuthProvider } from './context/AuthContext';
+import { Header, Footer } from './features/layout';
+import { AuthProvider } from './features/auth';
 import { TOOLS as DEFAULT_TOOLS } from './data/tools';
 
-const HomeView = lazy(() => import('./views/HomeView').then((m) => ({ default: m.HomeView })));
+const HomeView = lazy(() =>
+  import('./features/tools').then((m) => ({ default: m.HomeView })),
+);
 const ToolDetailView = lazy(() =>
-  import('./views/ToolDetailView').then((m) => ({ default: m.ToolDetailView })),
+  import('./features/tools').then((m) => ({ default: m.ToolDetailView })),
 );
 const AllToolsView = lazy(() =>
-  import('./views/AllToolsView').then((m) => ({ default: m.AllToolsView })),
+  import('./features/tools').then((m) => ({ default: m.AllToolsView })),
 );
-const AboutView = lazy(() => import('./views/AboutView').then((m) => ({ default: m.AboutView })));
-const AuthView = lazy(() => import('./views/AuthView').then((m) => ({ default: m.AuthView })));
+const AboutView = lazy(() =>
+  import('./features/about').then((m) => ({ default: m.AboutView })),
+);
+const AuthView = lazy(() =>
+  import('./features/auth').then((m) => ({ default: m.AuthView })),
+);
 const UserProfileView = lazy(() =>
-  import('./views/UserProfileView').then((m) => ({ default: m.UserProfileView })),
+  import('./features/profile').then((m) => ({ default: m.UserProfileView })),
 );
 const SocialCallbackView = lazy(() =>
-  import('./views/SocialCallbackView').then((m) => ({ default: m.SocialCallbackView })),
+  import('./features/auth').then((m) => ({ default: m.SocialCallbackView })),
 );
 
 export type Theme = 'dark' | 'light';

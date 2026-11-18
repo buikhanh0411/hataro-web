@@ -36,7 +36,7 @@ start() {
 
     podman run --rm --pod "$POD" --name "${POD}-django-seed" \
         --env-file django.env -v "${VOL}":/app/data \
-        "$DJANGO_IMG" sh -c "cd /app && python manage.py seed_tools --no-signal 2>/dev/null || true"
+        "$DJANGO_IMG" sh -c "cd /app && python manage.py seed_tools --no-flush 2>/dev/null || true"
 
     podman run -d --pod "$POD" --name "${POD}-django" \
         --env-file django.env -v "${VOL}":/app/data \

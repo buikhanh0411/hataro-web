@@ -1,51 +1,133 @@
-# ⚡ Hataro Web — Minimal Personal Portfolio & Showcase
+# hataro-web
 
-Trang portfolio cá nhân của **Hataro** được xây dựng theo phong cách tối giản **Nothing OS / Water.css**, tích hợp mô phỏng tế bào sống Conway Game of Life 96x96, hiệu ứng tụ hạt thành mã QR chuyển hướng và hỗ trợ kết nối mạng LAN đầy đủ.
+Personal portfolio and a growing collection of free online media tools — all server-rendered by Django, no SPA.
+
+The site runs on `kaizan.io.vn` and serves three dedicated downloader properties from the same deployment:
+
+| Site | Domain | What it does |
+|---|---|---|
+| **Y2Mate** | `y2mate.kaizan.io.vn` | YouTube → MP4 (up to 4K) / MP3 |
+| **SnapTik** | `snaptik.kaizan.io.vn` | TikTok video without watermark, TikTok audio |
+| **SnapSound** | `snapsound.kaizan.io.vn` | SoundCloud tracks and sets → MP3 |
+
+Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), in English (default) and Vietnamese (`/vi/...`).
+
+> This repo used to ship a React SPA in `frontend/`. That is gone. Everything is Django templates now — Google gets complete HTML on the first byte, with no JS required to render content.
 
 ---
 
-## 🏗️ Cấu Trúc Dự Án
+## Features
 
-Dự án được phân tách rõ ràng (Decoupled Fullstack):
-
-- **[`frontend/`](frontend/README.md)**: Giao diện người dùng xây dựng bằng **Vite 6 + React 19 + TypeScript + Tailwind CSS v4**.
-  - Xem chi tiết tại: [Tài liệu kỹ thuật Frontend](frontend/README.md).
-- **`backend/`**: Máy chủ API và hệ thống quản trị nội dung xây dựng bằng **Python 3.14 + Django 6.1.2 + SQLite**.
+- **Portfolio** — home page, tool catalogue, tool detail pages with specs / changelogs / comments, about page, light–dark theme toggle.
+- **Three SEO downloader sites** — per-site `<title>`, meta description, keywords, canonical, `hreflang` (en / vi / x-default), OpenGraph, and JSON-LD (`WebApplication` + `HowTo` + `FAQPage`).
+- **Multi-site routing** — one Django app serves all four properties. A middleware maps the `Host` subdomain to the right site and rewrites the path.
+- **yt-dlp extraction engine** — lists real available formats (video resolution, audio bitrate, file size) and resolves a direct stream on download.
+- **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. *(feature in progress)*
+- **Accounts** — server-rendered login / register / logout on Django sessions, plus a DRF + JWT API under `/api/`.
+- **Bilingual** — English first, Vietnamese under `/vi/`.
 
 ---
 
-## 🚀 Hướng Dẫn Khởi Động Toàn Bộ Dự Án
+## Tech stack
 
-### 1. Khởi động Backend (Django API)
-```bash
+- Python 3.14 · Django 6.1.2
+- Gunicorn + WhiteNoise (static files)
+- yt-dlp `2026.10.26` (ffmpeg required for merging/converting)
+- Django REST Framework + SimpleJWT + dj-rest-auth, django-allauth (Google / GitHub OAuth)
+- PostgreSQL via `dj-database-url`, SQLite fallback for local dev
+- Nginx + Podman pod, behind a Cloudflare Tunnel
+
+Full dependency list: `backend/requirements.txt`.
+
+---
+
+## Quick start (Windows / PowerShell)
+
+```powershell
 cd backend
-../.venv/bin/python manage.py runserver 0.0.0.0:8000
-```
-- Trang quản trị Admin: `http://192.168.1.14:8000/admin` (tạo superuser bằng `../.venv/bin/python manage.py createsuperuser`)
-- API Endpoints:
-  - `GET /api/tools/`
-  - `GET /api/tools/<slug>/`
-  - `POST /api/tools/<slug>/comments/` (JWT)
 
-### 2. Khởi động Frontend (React)
-```bash
-cd frontend
-bun run dev -- --host 0.0.0.0
+# deps (once)
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # or: uv sync
+
+# database
+.\.venv\Scripts\python.exe manage.py migrate
+
+# static files — required, WhiteNoise serves from staticfiles/
+.\.venv\Scripts\python.exe manage.py collectstatic --noinput
+
+# optional: admin user
+.\.venv\Scripts\python.exe manage.py createsuperuser
+
+# run
+.\.venv\Scripts\python.exe manage.py runserver
 ```
-- Mở trên trình duyệt (máy tính hoặc điện thoại cùng mạng LAN):
-  👉 **`http://192.168.1.14:5173`**
+
+Then open:
+
+- http://localhost:8000/ — portfolio
+- http://localhost:8000/y2mate/ — YouTube downloader
+- http://localhost:8000/snaptik/ — TikTok downloader
+- http://localhost:8000/snapsound/ — SoundCloud downloader
+- http://localhost:8000/vi/y2mate/ — Vietnamese variant
+- http://localhost:8000/admin/ — admin
+
+**If the page loads without CSS**, you skipped `collectstatic`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-bẫy-whitenoise-css-trả-404).
 
 ---
 
-## 🧪 Kiểm Tra & Build
+## Project layout
 
-```bash
-# Kiểm tra dữ liệu frontend
-cd frontend && bun run test
-
-# Build production frontend
-cd frontend && bun run build
-
-# Kiểm tra unit test backend
-cd backend && ../.venv/bin/python manage.py test
 ```
+backend/
+  config/                  settings, root urls, wsgi
+  apps/
+    downloader/            the three downloader sites
+      services.py          URLValidator · FormatClassifier · YtDlpService
+      seo_catalog.py       per-site SEO copy (EN/VI) + JSON-LD builder
+      middleware.py        Host → site_key mapping + path rewrite
+      views.py             SSR views (page, download, sitemap)
+    tools/                 portfolio views, Tool/Comment models, DRF API
+    accounts/              profiles, VIP subscription, SSR auth, JWT API
+  templates/
+    base.html              shared layout
+    portfolio/             home, tools list, tool detail, about
+    downloader/site.html   the downloader page (all three sites)
+    accounts/              login, register
+  static/                  source CSS/JS/SVG — collectstatic copies to staticfiles/
+deploy/hataro-web/         Dockerfiles, nginx config, run.sh
+docs/                      architecture, API, deployment
+```
+
+---
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — request flow, multi-site routing, SEO catalog structure, yt-dlp pipeline
+- [docs/API.md](docs/API.md) — every endpoint with params, responses and error codes
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — env vars, Podman build, Cloudflare Tunnel, go-live checklist, troubleshooting
+- [docs/ADD_TOOL_TEMPLATE.md](docs/ADD_TOOL_TEMPLATE.md) — template for adding another tool page
+
+---
+
+## Testing
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe manage.py test
+```
+
+Test modules:
+
+| File | Covers |
+|---|---|
+| `apps/downloader/tests.py` | SEO catalog + JSON-LD, URL validation, format classification, multi-site/en/vi routing, playlist and VIP gating, download links |
+| `apps/tools/tests.py` | Tool & comment API: pagination, search/tag/paid filters, tags endpoint, comment cooldown, ownership permissions, unique slugs |
+| `apps/accounts/tests.py` | Registration, profile patching, JWT login, social profile sync |
+
+Tests mock the yt-dlp call — the suite makes no network requests and needs no ffmpeg.
+
+---
+
+## License
+
+Personal project. Media downloaded through these tools remains the property of its original owners.

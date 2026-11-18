@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}Hataro — Independent Developer & Builder{% endblock %}
+{% block meta_description %}Hataro builds tools, apps, and experiments for the web. Free video downloaders and developer utilities.{% endblock %}
+{% block og_title %}Hataro — Independent Developer & Builder{% endblock %}
+{% block og_description %}Free video downloaders, developer tools, and experiments by Hataro.{% endblock %}
+{% block tw_title %}Hataro — Independent Developer & Builder{% endblock %}
+
+{% block json_ld %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "Hataro",
+    "url": "https://kaizan.io.vn",
+    "description": "Independent developer & builder. Free video downloaders and developer tools.",
+    "author": {"@type": "Person", "name": "Hataro"}
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<!-- Hero -->
+<div class="hero-section">
+    {% if logo_svg %}
+    {{ logo_svg|safe }}
+    {% endif %}
+    <h1>hataro_</h1>
+    <p class="subtitle">Independent developer & builder. Making tools, apps, and experiments for the web.</p>
+</div>
+
+<!-- Featured Tools -->
+{% if tools %}
+<section style="padding: 1rem 0 2rem;">
+    <h2 style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 1rem;">
+        FEATURED TOOLS
+    </h2>
+    <div class="card-grid">
+        {% for tool in tools %}
+        <a href="/tools/{{ tool.slug }}/" class="card" style="text-decoration:none; color:inherit;">
+            {% with first_img=tool.images.first %}
+            {% if first_img %}
+            <img src="{{ first_img.image_url }}" alt="{{ tool.title }}" class="card-img" loading="lazy">
+            {% endif %}
+            {% endwith %}
+            <h3>{{ tool.title }}</h3>
+            <p>{{ tool.short_description }}</p>
+            <div class="card-meta">
+                <span class="tag{% if not tool.is_paid %} badge-free{% else %} badge-paid{% endif %}">
+                    {% if not tool.is_paid %}FREE{% else %}{{ tool.price|floatformat:0 }}đ{% endif %}
+                </span>
+                {% if tool.tag %}<span class="tag">{{ tool.tag }}</span>{% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    <div style="text-align:center; margin-top:1.5rem;">
+        <a href="/tools/" class="btn">View All Tools →</a>
+    </div>
+</section>
+{% endif %}
+
+<!-- Downloader CTAs -->
+<section style="padding: 2rem 0;">
+    <h2 style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 1rem;">
+        FREE ONLINE TOOLS
+    </h2>
+    <div class="dl-cta-grid">
+        <a href="/y2mate/" class="dl-cta-card dl-cta-accent-yt">
+            <h3 style="color: #ff0033;">Y2Mate</h3>
+            <p>YouTube Video & MP3 Downloader — 1080p, 4K, MP3 320kbps</p>
+        </a>
+        <a href="/snaptik/" class="dl-cta-card dl-cta-accent-tt">
+            <h3 style="color: #00f2fe;">SnapTik</h3>
+            <p>TikTok Video Downloader — No Watermark, Full HD MP4 & MP3</p>
+        </a>
+        <a href="/snapsound/" class="dl-cta-card dl-cta-accent-sc">
+            <h3 style="color: #ff5500;">SnapSound</h3>
+            <p>SoundCloud to MP3 Downloader — 320kbps High-Quality Audio</p>
+        </a>
+    </div>
+</section>
+{% endblock %}

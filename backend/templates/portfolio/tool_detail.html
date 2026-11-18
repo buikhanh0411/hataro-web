@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+
+{% block title %}{{ tool.title }} — Hataro{% endblock %}
+{% block meta_description %}{{ tool.short_description }}{% endblock %}
+{% block og_title %}{{ tool.title }} — Hataro{% endblock %}
+{% block og_description %}{{ tool.short_description }}{% endblock %}
+
+{% block json_ld %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "{{ tool.title }}",
+    "description": "{{ tool.short_description }}",
+    "applicationCategory": "WebApplication",
+    "operatingSystem": "All",
+    "offers": {
+        "@type": "Offer",
+        "price": "{{ tool.price|default:0 }}",
+        "priceCurrency": "VND"
+    }
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<!-- Breadcrumbs -->
+<div class="breadcrumbs">
+    <a href="/">Home</a> / <a href="/tools/">Tools</a> / <span>{{ tool.title }}</span>
+</div>
+
+<div class="tool-detail">
+    {% with first_img=tool.images.first %}
+    {% if first_img %}
+    <img src="{{ first_img.image_url }}" alt="{{ tool.title }}" class="tool-hero-img" loading="lazy">
+    {% endif %}
+    {% endwith %}
+
+    <div style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem;">
+        {% if tool.tag %}<span class="tag">{{ tool.tag }}</span>{% endif %}
+        <span class="tag{% if not tool.is_paid %} badge-free{% else %} badge-paid{% endif %}">
+            {% if not tool.is_paid %}FREE{% else %}{{ tool.price|floatformat:0 }}đ{% endif %}
+        </span>
+        <span class="tag" style="text-transform:uppercase;">{{ tool.status }}</span>
+    </div>
+
+    <h1>{{ tool.title }}</h1>
+    <p class="tool-desc">{{ tool.short_description }}</p>
+
+    {% if tool.github_url %}
+    <p style="margin-bottom: 1.5rem;">
+        <a href="{{ tool.github_url }}" class="btn" target="_blank" rel="noopener">
+            {% if 'github.com' in tool.github_url %}View on GitHub{% else %}Visit Tool{% endif %} →
+        </a>
+    </p>
+    {% endif %}
+
+    <!-- Tabs -->
+    <div class="tab-nav">
+        <a href="?tab=content" class="tab-link{% if active_tab == 'content' %} active{% endif %}">Content</a>
+        <a href="?tab=specs" class="tab-link{% if active_tab == 'specs' %} active{% endif %}">Specs</a>
+        <a href="?tab=changelogs" class="tab-link{% if active_tab == 'changelogs' %} active{% endif %}">Changelogs</a>
+        <a href="?tab=comments" class="tab-link{% if active_tab == 'comments' %} active{% endif %}">Comments ({{ comments_count }})</a>
+    </div>
+
+    <!-- Tab Content -->
+    {% if active_tab == 'content' %}
+    <div class="tab-content">
+        {% if tool.detailed_content %}
+        <div style="font-size: 0.85rem; line-height: 1.7; color: var(--text-main);">
+            {{ tool.detailed_content|linebreaks }}
+        </div>
+        {% else %}
+        <div class="empty-state">No content yet.</div>
+        {% endif %}
+
+        {% if images %}
+        <div style="margin-top: 1.5rem;">
+            <h3 style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.75rem;">GALLERY</h3>
+            <div class="card-grid" style="grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));">
+                {% for img in images %}
+                <img src="{{ img.image_url }}" alt="{{ img.caption|default:tool.title }}"
+                     style="width:100%; border: 1px solid var(--border-main);" loading="lazy">
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% elif active_tab == 'specs' %}
+    <div class="tab-content">
+        {% if specs %}
+        <table class="spec-table">
+            <thead><tr><th>Attribute</th><th>Value</th></tr></thead>
+            <tbody>
+                {% for spec in specs %}
+                <tr><td>{{ spec.spec_key }}</td><td>{{ spec.spec_value }}</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">No specs available.</div>
+        {% endif %}
+    </div>
+
+    {% elif active_tab == 'changelogs' %}
+    <div class="tab-content">
+        {% if changelogs %}
+        {% for cl in changelogs %}
+        <div class="changelog-item">
+            <div class="changelog-version">v{{ cl.version }}</div>
+            <div class="changelog-date">{{ cl.release_date|date:"M d, Y" }}</div>
+            <div class="changelog-body">{{ cl.notes|linebreaks }}</div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="empty-state">No changelogs yet.</div>
+        {% endif %}
+    </div>
+
+    {% elif active_tab == 'comments' %}
+    <div class="tab-content">
+        {% if user.is_authenticated %}
+        <form method="post" class="comment-form" style="margin-bottom: 1.5rem;">
+            {% csrf_token %}
+            <textarea name="content" placeholder="Write a comment..." required></textarea>
+            <div style="margin-top: 0.5rem;">
+                <button type="submit" class="btn btn--primary">Post Comment</button>
+            </div>
+        </form>
+        {% else %}
+        <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1.5rem;">
+            <a href="/accounts/login/?next={{ request.path }}">Log in</a> to leave a comment.
+        </p>
+        {% endif %}
+
+        {% if comments %}
+        {% for c in comments %}
+        <div class="comment-item">
+            <span class="comment-author">{{ c.user.username }}</span>
+            <span class="comment-date">{{ c.created_at|date:"M d, Y H:i" }}</span>
+            <div class="comment-body">{{ c.content }}</div>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="empty-state">No comments yet. Be the first!</div>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <!-- Purchase Card (if paid) -->
+    {% if tool.is_paid and tool.price > 0 %}
+    <div class="purchase-card" style="margin-top: 2rem;">
+        <div class="price">{{ tool.price|floatformat:0 }}đ</div>
+        <div class="price-label">One-time purchase</div>
+        <div style="margin-top: 1rem;">
+            <a href="{{ tool.github_url|default:'#' }}" class="btn btn--primary">Get This Tool</a>
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

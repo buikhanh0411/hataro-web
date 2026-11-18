@@ -13,7 +13,8 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 COPY backend/ /app/
 
 RUN mkdir -p /app/staticfiles /app/media && \
-    chmod +x /app/manage.py
+    chmod +x /app/manage.py && \
+    python manage.py collectstatic --noinput 2>/dev/null || true
 
 EXPOSE 8000
 

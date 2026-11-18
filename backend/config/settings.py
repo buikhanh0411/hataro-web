@@ -51,7 +51,12 @@ SECRET_KEY = os.environ.get(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("true", "1", "yes")
 
-ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", "*")
+ALLOWED_HOSTS = list(
+    dict.fromkeys(
+        _env_list("DJANGO_ALLOWED_HOSTS", "*")
+        + [".kaizan.io.vn", ".hataro.site", "kaizan.io.vn", "hataro.site", "localhost", "127.0.0.1", "testserver"]
+    )
+)
 
 
 # Application definition
@@ -64,6 +69,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.sites",
+    "django.contrib.sitemaps",
     "rest_framework",
     "rest_framework_simplejwt",
     "corsheaders",
@@ -75,6 +81,7 @@ INSTALLED_APPS = [
     "dj_rest_auth",
     "apps.accounts",
     "apps.tools",
+    "apps.downloader",
 ]
 
 SITE_ID = 1
@@ -87,6 +94,7 @@ AUTHENTICATION_BACKENDS = [
 MIDDLEWARE = [
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "apps.downloader.middleware.MultiSiteHostMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -109,7 +117,7 @@ ROOT_URLCONF = "config.urls"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -133,11 +141,19 @@ _default_db_url = os.environ.get(
     "sqlite:///" + str(BASE_DIR / "db.sqlite3"),
 )
 
-DATABASES = {
-    "default": dj_database_url.parse(
-        _default_db_url, conn_max_age=600, conn_health_checks=True
-    )
-}
+if "test" in sys.argv:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
+    }
+else:
+    DATABASES = {
+        "default": dj_database_url.parse(
+            _default_db_url, conn_max_age=600, conn_health_checks=True
+        )
+    }
 
 
 # Password validation
@@ -176,6 +192,7 @@ USE_TZ = True
 
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STATICFILES_DIRS = [BASE_DIR / "static"]
 
 STORAGES = {
     "default": {

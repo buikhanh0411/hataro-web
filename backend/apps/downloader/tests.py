@@ -1,12 +1,47 @@
+from datetime import timedelta
+from html import escape as html_escape
 from unittest.mock import MagicMock, patch
-from django.test import TestCase
 
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.utils import timezone
+
+from apps.accounts.models import VipSubscription, VipPlan
 from apps.downloader.seo_catalog import (
     SITE_KEYS,
     get_site_seo,
     build_site_json_ld,
 )
 from apps.downloader.services import YtDlpService, DownloaderError
+
+PLAYLIST_URL = "https://www.youtube.com/playlist?list=PL123"
+VIP_UPSELL_MARKER = "Unlock the full playlist"
+
+
+def _playlist_payload(tracks: int = 5, total: int = 12) -> dict:
+    """Minimal playlist dict as returned by YtDlpService.extract_playlist."""
+    return {
+        "is_playlist": True,
+        "playlist_title": "Best Synthwave Mix",
+        "playlist_uploader": "Hataro Music",
+        "total_count": total,
+        "fetched_count": tracks,
+        "max_items": None,
+        "is_truncated": total > tracks,
+        "tracks": [
+            {
+                "id": f"t{i}",
+                "title": f"Playlist Track {i}",
+                "uploader": "Hataro Music",
+                "duration": 60,
+                "duration_display": "01:00",
+                "thumbnail": "",
+                "url": f"https://www.youtube.com/watch?v=t{i}",
+                "webpage_url": f"https://www.youtube.com/watch?v=t{i}",
+            }
+            for i in range(1, tracks + 1)
+        ],
+    }
 
 
 class SeoCatalogTests(TestCase):
@@ -234,4 +269,233 @@ class DownloaderViewAndMultiSiteTests(TestCase):
         )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(resp["Location"], "https://cdn.example.com/video720.mp4")
+
+
+class PlaylistUrlDetectionTests(TestCase):
+    def test_youtube_playlist_urls_are_detected(self):
+        self.assertTrue(
+            YtDlpService.is_playlist_url("https://www.youtube.com/playlist?list=PL123", "y2mate")
+        )
+
+    def test_single_video_inside_a_playlist_stays_a_single_video(self):
+        self.assertFalse(
+            YtDlpService.is_playlist_url(
+                "https://www.youtube.com/watch?v=abc123&list=PL123&index=4", "y2mate"
+            )
+        )
+
+    def test_soundcloud_sets_are_playlists_but_tracks_are_not(self):
+        self.assertTrue(
+            YtDlpService.is_playlist_url(
+                "https://soundcloud.com/artist/sets/album", "snapsound"
+            )
+        )
+        self.assertFalse(
+            YtDlpService.is_playlist_url("https://soundcloud.com/artist/track", "snapsound")
+        )
+
+    def test_tiktok_has_no_playlists(self):
+        self.assertFalse(
+            YtDlpService.is_playlist_url("https://www.tiktok.com/@user/video/123", "snaptik")
+        )
+
+
+class PlaylistExtractionTests(TestCase):
+    def _entries(self, count: int) -> list[dict]:
+        return [
+            {
+                "id": f"t{i}",
+                "title": f"Track {i}",
+                "duration": 60,
+                "url": f"https://www.youtube.com/watch?v=t{i}",
+            }
+            for i in range(1, count + 1)
+        ]
+
+    @patch("apps.downloader.services.YtDlpService._run_ytdlp")
+    def test_caps_tracks_at_max_items_and_reports_truncation(self, mock_run):
+        mock_run.return_value = {
+            "title": "Best Mix",
+            "uploader": "DJ",
+            "playlist_count": 12,
+            "entries": self._entries(12),
+        }
+
+        result = YtDlpService.extract_playlist(PLAYLIST_URL, "y2mate", max_items=5)
+
+        self.assertEqual(len(result["tracks"]), 5)
+        self.assertEqual(result["total_count"], 12)
+        self.assertTrue(result["is_truncated"])
+        self.assertEqual(result["max_items"], 5)
+
+    @patch("apps.downloader.services.YtDlpService._run_ytdlp")
+    def test_unlimited_mode_returns_every_track_and_asks_ytdlp_for_all(self, mock_run):
+        mock_run.return_value = {
+            "title": "Best Mix",
+            "uploader": "DJ",
+            "playlist_count": 12,
+            "entries": self._entries(12),
+        }
+
+        result = YtDlpService.extract_playlist(PLAYLIST_URL, "y2mate", max_items=None)
+
+        self.assertEqual(len(result["tracks"]), 12)
+        self.assertFalse(result["is_truncated"])
+        self.assertIsNone(mock_run.call_args.kwargs["playlist_end"])
+
+
+class PlaylistViewTests(TestCase):
+    def _vip(self, plan: VipPlan, **kwargs) -> tuple[User, VipSubscription]:
+        user = User.objects.create_user(username=f"vip_{plan}", password="password123")
+        vip = VipSubscription.objects.create(user=user, plan=plan, **kwargs)
+        return user, vip
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_guest_sees_first_five_tracks_and_vip_upsell(self, mock_extract):
+        mock_extract.return_value = _playlist_payload(tracks=5, total=12)
+
+        resp = self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mock_extract.call_args.kwargs["max_items"], 5)
+        html = resp.content.decode("utf-8")
+        self.assertIn("Best Synthwave Mix", html)
+        self.assertIn("Playlist Track 1", html)
+        self.assertIn("Playlist Track 5", html)
+        self.assertNotIn("Playlist Track 6", html)
+        self.assertIn(VIP_UPSELL_MARKER, html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_playlist_tracks_link_to_the_download_endpoint(self, mock_extract):
+        mock_extract.return_value = _playlist_payload(tracks=2, total=2)
+
+        resp = self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+
+        html = resp.content.decode("utf-8")
+        self.assertIn("/y2mate/download/?url=", html)
+        self.assertIn("https%3A//www.youtube.com/watch%3Fv%3Dt1", html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_monthly_vip_fetches_every_track_without_upsell(self, mock_extract):
+        user, _ = self._vip(
+            VipPlan.MONTHLY, expires_at=timezone.now() + timedelta(days=30)
+        )
+        self.client.force_login(user)
+        mock_extract.return_value = _playlist_payload(tracks=12, total=12)
+
+        resp = self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+
+        self.assertIsNone(mock_extract.call_args.kwargs["max_items"])
+        html = resp.content.decode("utf-8")
+        self.assertIn("Playlist Track 12", html)
+        self.assertNotIn(VIP_UPSELL_MARKER, html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_one_time_vip_is_spent_after_a_full_playlist(self, mock_extract):
+        user, vip = self._vip(VipPlan.ONE_TIME)
+        self.client.force_login(user)
+        mock_extract.return_value = _playlist_payload(tracks=3, total=3)
+
+        resp = self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+        self.assertEqual(resp.status_code, 200)
+
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 1)
+        self.assertFalse(vip.is_vip_active)
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_expired_vip_falls_back_to_free_limit(self, mock_extract):
+        user, _ = self._vip(
+            VipPlan.MONTHLY, expires_at=timezone.now() - timedelta(days=1)
+        )
+        self.client.force_login(user)
+        mock_extract.return_value = _playlist_payload(tracks=5, total=9)
+
+        self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+
+        self.assertEqual(mock_extract.call_args.kwargs["max_items"], 5)
+
+    @patch(
+        "apps.downloader.views.YtDlpService.extract_playlist",
+        side_effect=DownloaderError("This playlist appears to be empty."),
+    )
+    def test_playlist_error_is_shown_inline(self, mock_extract):
+        resp = self.client.get("/y2mate/", {"url": PLAYLIST_URL})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("This playlist appears to be empty.", resp.content.decode("utf-8"))
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_regular_url_with_list_param_is_not_treated_as_playlist(self, mock_extract):
+        mock_extract.return_value = {
+            "id": "abc",
+            "title": "Single Video",
+            "uploader": "Someone",
+            "duration": 100,
+            "duration_display": "01:40",
+            "thumbnail": "",
+            "webpage_url": "https://www.youtube.com/watch?v=abc",
+            "video_formats": [],
+            "audio_formats": [],
+        }
+
+        resp = self.client.get(
+            "/y2mate/", {"url": "https://www.youtube.com/watch?v=abc&list=PL123"}
+        )
+
+        self.assertIn("Single Video", resp.content.decode("utf-8"))
+
+
+class ResultDownloadLinkTests(TestCase):
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_format_rows_target_the_download_endpoint(self, mock_extract):
+        mock_extract.return_value = {
+            "id": "trk",
+            "title": "Some Track",
+            "uploader": "Artist",
+            "duration": 200,
+            "duration_display": "03:20",
+            "thumbnail": "",
+            "webpage_url": "https://soundcloud.com/artist/track",
+            "video_formats": [],
+            "audio_formats": [
+                {
+                    "format_id": "hls_mp3_128",
+                    "ext": "MP3",
+                    "quality": "128kbps",
+                    "bitrate": 128,
+                    "filesize_display": "3.1 MB",
+                    "url": "https://cdn.example.com/a128.mp3",
+                }
+            ],
+        }
+
+        resp = self.client.get(
+            "/snapsound/", {"url": "https://soundcloud.com/artist/track"}
+        )
+
+        html = resp.content.decode("utf-8")
+        self.assertIn("/snapsound/download/?url=", html)
+        self.assertIn("format_id=hls_mp3_128", html)
+
+
+class PlaylistSeoTests(TestCase):
+    def test_playlist_copy_is_published_for_platforms_that_support_it(self):
+        for site_key in ("y2mate", "snapsound"):
+            for lang in ("en", "vi"):
+                cfg = get_site_seo(site_key, lang)
+                self.assertIn("playlist", cfg, f"{site_key}/{lang} missing playlist copy")
+                self.assertTrue(cfg["playlist"]["title"])
+                self.assertTrue(cfg["playlist"]["body"])
+                self.assertTrue(cfg["playlist"]["cta"])
+
+    def test_tiktok_publishes_no_playlist_copy(self):
+        for lang in ("en", "vi"):
+            self.assertNotIn("playlist", get_site_seo("snaptik", lang))
+
+    def test_playlist_feature_is_mentioned_in_the_page(self):
+        resp = self.client.get("/y2mate/")
+        html = resp.content.decode("utf-8")
+        cfg = get_site_seo("y2mate", "en")
+        self.assertIn(html_escape(cfg["playlist"]["title"]), html)
 

@@ -252,6 +252,28 @@
         .steps-list li strong { display: block; font-size: 0.85rem; margin-bottom: 0.25rem; }
         .steps-list li span { font-size: 0.78rem; color: var(--text-muted); }
 
+        /* Playlist results */
+        .playlist-header { margin-bottom: 1.25rem; }
+        .playlist-header h2 { font-size: 1rem; font-weight: 700; margin-bottom: 0.25rem; }
+        .playlist-meta { font-size: 0.75rem; color: var(--text-muted); }
+        .track-row { display: flex; align-items: center; gap: 0.75rem; }
+        .track-index {
+            font-size: 0.7rem; color: var(--text-muted);
+            min-width: 1.5rem; text-align: right;
+        }
+        .vip-upsell {
+            border: 1px solid var(--accent); background: var(--accent-soft);
+            padding: 1rem; margin-top: 1rem;
+        }
+        .vip-upsell h3 { font-size: 0.85rem; margin-bottom: 0.4rem; color: var(--accent); }
+        .vip-upsell p { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.75rem; }
+        .vip-upsell .plans { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .vip-upsell .plan {
+            border: 1px solid var(--accent); color: var(--accent);
+            font-size: 0.75rem; padding: 0.35rem 0.75rem; text-decoration: none;
+        }
+        .vip-upsell .plan:hover { background: var(--accent); color: #000; text-decoration: none; }
+
         /* FAQ */
         .faq-item {
             border: 1px solid var(--border);
@@ -393,7 +415,7 @@
                                 <td>{{ fmt.ext }}</td>
                                 <td>{{ fmt.filesize_display }}</td>
                                 <td>
-                                    <a href="?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}&direct=1"
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"
                                        class="dl-link" rel="nofollow">
                                         {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
                                     </a>
@@ -424,7 +446,7 @@
                                 <td>{{ fmt.ext }}</td>
                                 <td>{{ fmt.filesize_display }}</td>
                                 <td>
-                                    <a href="?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}&direct=1"
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"
                                        class="dl-link" rel="nofollow">
                                         {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
                                     </a>
@@ -433,6 +455,80 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if playlist %}
+            <!-- Playlist results -->
+            <div class="results">
+                <div class="playlist-header">
+                    <h2>{{ playlist.playlist_title }}</h2>
+                    <p class="playlist-meta">
+                        {{ playlist.playlist_uploader }} ·
+                        {% if playlist.is_truncated %}
+                            {% if lang == 'vi' %}
+                                Hiển thị {{ playlist.fetched_count }}/{{ playlist.total_count }} bài
+                            {% else %}
+                                Showing {{ playlist.fetched_count }} of {{ playlist.total_count }} tracks
+                            {% endif %}
+                        {% else %}
+                            {{ playlist.total_count }}
+                            {% if lang == 'vi' %}bài{% else %}tracks{% endif %}
+                        {% endif %}
+                    </p>
+                </div>
+
+                <table class="format-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>{% if lang == 'vi' %}Tên bài{% else %}Track{% endif %}</th>
+                            <th>{% if lang == 'vi' %}Thời lượng{% else %}Duration{% endif %}</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for track in playlist.tracks %}
+                        <tr>
+                            <td class="track-index">{{ forloop.counter }}</td>
+                            <td>
+                                <div class="track-row">
+                                    <span>{{ track.title }}</span>
+                                </div>
+                                <span class="playlist-meta">{{ track.uploader }}</span>
+                            </td>
+                            <td>{{ track.duration_display }}</td>
+                            <td>
+                                <a href="/{{ site_key }}/download/?url={{ track.webpage_url|urlencode }}"
+                                   class="dl-link" rel="nofollow">
+                                    {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+                {% if vip_upsell %}
+                <div class="vip-upsell">
+                    <h3>{{ seo.playlist.cta }}</h3>
+                    <p>
+                        {% if lang == 'vi' %}
+                            Bản miễn phí chỉ hiển thị {{ free_playlist_limit }} bài đầu tiên trong tổng {{ playlist.total_count }} bài.
+                            Nâng cấp VIP để tải trọn bộ — áp dụng cho mọi công cụ trên site.
+                        {% else %}
+                            The free preview shows only the first {{ free_playlist_limit }} of {{ playlist.total_count }} tracks.
+                            Unlock the full playlist with VIP — valid across every tool on this site.
+                        {% endif %}
+                    </p>
+                    <div class="plans">
+                        <a class="plan" href="/login/?next={{ request.path }}">
+                            {{ remaining_tracks }}+
+                            {% if lang == 'vi' %}bài còn lại{% else %}more tracks{% endif %}
+                        </a>
+                    </div>
                 </div>
                 {% endif %}
             </div>
@@ -474,6 +570,15 @@
                 </div>
                 {% endfor %}
             </div>
+
+            {% if seo.playlist %}
+            <!-- Playlist feature (SEO) -->
+            <div class="content-section">
+                <h2>{{ seo.playlist.title }}</h2>
+                <p class="seo-article-paragraph">{{ seo.playlist.body }}</p>
+                <p class="supported-hint">{{ seo.playlist.hint }}</p>
+            </div>
+            {% endif %}
 
             <!-- SEO Article -->
             <div class="content-section seo-article">

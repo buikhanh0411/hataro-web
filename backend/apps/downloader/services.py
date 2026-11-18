@@ -14,7 +14,7 @@ Dependency Inversion: YtDlpService delegates to URLValidator, FormatClassifier,
 """
 import re
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
 
@@ -127,12 +127,25 @@ class URLValidator:
 
     @classmethod
     def is_playlist_url(cls, raw_url: str, site_key: str) -> bool:
-        """Detect if URL is a playlist/folder/set."""
+        """Detect if URL points to a playlist/folder/set rather than a single item.
+
+        A single video that happens to carry a ``list=`` param (YouTube "watch in
+        playlist") is still a single video — only genuine collection URLs count.
+        """
         url = (raw_url or "").strip().lower()
+        if not url:
+            return False
+        parsed = urlparse(url)
+        path = parsed.path
+
         if site_key == "y2mate":
-            return "list=" in url or "/playlist" in url
+            if "/playlist" in path:
+                return True
+            if path in ("/watch", "/watch/"):
+                return False
+            return bool(parse_qs(parsed.query).get("list"))
         if site_key == "snapsound":
-            return "/sets/" in url
+            return "/sets/" in path
         return False
 
 
@@ -340,14 +353,22 @@ class YtDlpService:
         }
 
     @classmethod
-    def extract_playlist(cls, raw_url: str, site_key: str, max_items: int = 5) -> dict[str, Any]:
-        """Extract playlist/folder metadata with up to max_items tracks."""
+    def extract_playlist(
+        cls, raw_url: str, site_key: str, max_items: int | None = 5
+    ) -> dict[str, Any]:
+        """Extract playlist/folder metadata.
+
+        ``max_items=None`` means unlimited (VIP) — the caller decides the cap.
+        """
         url = URLValidator.validate(raw_url, site_key)
 
         if site_key == "snaptik":
             raise DownloaderError("TikTok does not support playlist/folder downloads.")
 
-        info = cls._run_ytdlp(url, noplaylist=False, flat="in_playlist", playlist_end=max_items + 20)
+        playlist_end = None if max_items is None else max_items + 20
+        info = cls._run_ytdlp(
+            url, noplaylist=False, flat="in_playlist", playlist_end=playlist_end
+        )
 
         if not info:
             raise DownloaderError("No playlist data found at the provided URL.")
@@ -362,7 +383,7 @@ class YtDlpService:
 
         tracks: list[dict[str, Any]] = []
         for entry in entries:
-            if len(tracks) >= max_items:
+            if max_items is not None and len(tracks) >= max_items:
                 break
             if not entry:
                 continue
@@ -392,7 +413,7 @@ class YtDlpService:
             "total_count": total_count,
             "fetched_count": len(tracks),
             "max_items": max_items,
-            "is_truncated": total_count > max_items,
+            "is_truncated": max_items is not None and total_count > max_items,
             "tracks": tracks,
         }
 

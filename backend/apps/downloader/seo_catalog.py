@@ -27,6 +27,8 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "yt1s",
                 "savefrom",
                 "snaptube online",
+                "youtube playlist downloader",
+                "download youtube playlist mp3",
             ],
             "h1": "Y2Mate YouTube Video & MP3 Downloader",
             "subtitle": "Download YouTube videos, Shorts, and audio in MP4 1080p/4K & MP3 320kbps instantly.",
@@ -92,6 +94,14 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "Unlike bloated desktop extensions or sketchy apps like old SnapTube APKs, our web-based Y2Mate "
                 "converter processes links directly in the cloud and delivers clean direct media streams."
             ),
+            "playlist": {
+                "title": "Download Entire YouTube Playlists & Channels",
+                "body": "Paste any YouTube playlist, album, or channel URL and preview the track list instantly. Free visitors can grab the first 5 videos; VIP unlocks every track in one go — no copy-pasting link by link.",
+                "cta": "Unlock the full playlist with VIP",
+                "hint": "Paste a youtube.com/playlist?list=... URL",
+                "free_label": "Free",
+                "vip_label": "VIP",
+            },
         },
         "vi": {
             "key": "y2mate",
@@ -174,6 +184,14 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "Y2Mate giúp bạn lưu trữ video bài giảng, âm nhạc và YouTube Shorts ngoại tuyến nhanh chóng, "
                 "an toàn mà không cần cài đặt phần mềm thứ ba."
             ),
+            "playlist": {
+                "title": "Tải Cả Playlist & Kênh YouTube",
+                "body": "Dán link playlist, album hoặc kênh YouTube để xem trước toàn bộ danh sách bài. Khách miễn phí tải 5 video đầu tiên, tài khoản VIP mở khóa trọn bộ playlist chỉ trong một lượt.",
+                "cta": "Nâng cấp VIP để tải trọn playlist",
+                "hint": "Dán link youtube.com/playlist?list=...",
+                "free_label": "Miễn phí",
+                "vip_label": "VIP",
+            },
         },
     },
     "snaptik": {
@@ -368,6 +386,8 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "klickaud",
                 "soundcloud track downloader",
                 "save soundcloud audio",
+                "soundcloud playlist downloader",
+                "download soundcloud set mp3",
             ],
             "h1": "SnapSound — SoundCloud to MP3 Downloader (320kbps)",
             "subtitle": "Download SoundCloud tracks, remixes, DJ mixes, and indie music to high-quality MP3/M4A.",
@@ -428,6 +448,14 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "SnapSound is built for audiophiles, DJs, and music fans who want reliable offline access "
                 "to SoundCloud tracks, remixes, and beats without intrusive popups."
             ),
+            "playlist": {
+                "title": "Download Full SoundCloud Albums & Sets",
+                "body": "Paste a SoundCloud set or album link and preview every track inside it. Guests can download the first 5 tracks; VIP saves complete DJ sets and albums in one pass.",
+                "cta": "Unlock the full set with VIP",
+                "hint": "Paste a soundcloud.com/<artist>/sets/<album> URL",
+                "free_label": "Free",
+                "vip_label": "VIP",
+            },
         },
         "vi": {
             "key": "snapsound",
@@ -448,6 +476,8 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "download soundcloud mp3 320kbps",
                 "scloud",
                 "chuyển soundcloud sang mp3",
+                "tải playlist soundcloud",
+                "tải album soundcloud",
             ],
             "h1": "SnapSound — Tải Nhạc SoundCloud Sang MP3 Chất Lượng Cao",
             "subtitle": "Chuyển đổi và tải bài hát, bản remix, DJ Nonstop từ SoundCloud về máy chuẩn MP3/M4A.",
@@ -508,6 +538,14 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 "SnapSound mang lại trải nghiệm tải nhạc SoundCloud tối giản, sạch sẽ và nhanh chóng cho "
                 "người yêu nhạc Indie, Remix và EDM."
             ),
+            "playlist": {
+                "title": "Tải Trọn Album & DJ Set SoundCloud",
+                "body": "Dán link set hoặc album SoundCloud để xem trước toàn bộ danh sách bài hát. Khách miễn phí tải 5 bài đầu tiên, tài khoản VIP lưu trọn bộ DJ set trong một lượt.",
+                "cta": "Nâng cấp VIP để tải trọn bộ",
+                "hint": "Dán link soundcloud.com/<artist>/sets/<album>",
+                "free_label": "Miễn phí",
+                "vip_label": "VIP",
+            },
         },
     },
 }

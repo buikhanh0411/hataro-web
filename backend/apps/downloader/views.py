@@ -16,8 +16,12 @@ from django.http import (
 )
 from django.template.loader import render_to_string
 
+from apps.accounts.models import VipPlan
 from apps.downloader.seo_catalog import SITE_KEYS, get_site_seo, build_site_json_ld
 from apps.downloader.services import YtDlpService, DownloaderError
+
+#: Tracks a visitor without VIP may preview from a playlist.
+FREE_PLAYLIST_LIMIT = 5
 
 
 # ---------------------------------------------------------------------------
@@ -40,6 +44,23 @@ def _check_vip(request: HttpRequest) -> bool:
         return False
     vip = getattr(request.user, "vip", None)
     return bool(vip and vip.is_vip_active)
+
+
+def _activate_playlist_access(request: HttpRequest) -> tuple[bool, int | None]:
+    """Decide how many playlist tracks this request may fetch.
+
+    Returns ``(is_vip, max_items)``. Free visitors get ``FREE_PLAYLIST_LIMIT``
+    tracks; VIP gets ``None`` (unlimited). A one-time VIP pass is consumed here —
+    a monthly plan is not.
+    """
+    if not _check_vip(request):
+        return False, FREE_PLAYLIST_LIMIT
+
+    vip = request.user.vip
+    if vip.plan == VipPlan.ONE_TIME:
+        vip.consume_one_time()
+
+    return True, None
 
 
 class _SiteUrlBuilder:
@@ -108,13 +129,23 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
 
     # 3. Extract media (if URL submitted)
     media = None
+    playlist = None
     error_message = None
+    is_vip = False
     submitted_url = request.GET.get("url", "").strip()
     if submitted_url:
         try:
-            media = YtDlpService.extract_media(submitted_url, site_key)
+            if YtDlpService.is_playlist_url(submitted_url, site_key):
+                is_vip, max_items = _activate_playlist_access(request)
+                playlist = YtDlpService.extract_playlist(
+                    submitted_url, site_key, max_items=max_items
+                )
+            else:
+                is_vip = _check_vip(request)
+                media = YtDlpService.extract_media(submitted_url, site_key)
         except DownloaderError as exc:
             error_message = str(exc)
+            is_vip = is_vip or _check_vip(request)
 
     # 4. Render
     context = {
@@ -125,9 +156,15 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         "hreflangs": hreflangs,
         "json_ld_json": json.dumps(json_ld_list, ensure_ascii=False),
         "media": media,
+        "playlist": playlist,
+        "free_playlist_limit": FREE_PLAYLIST_LIMIT,
+        "vip_upsell": bool(playlist and playlist["is_truncated"]),
+        "remaining_tracks": (
+            playlist["total_count"] - playlist["fetched_count"] if playlist else 0
+        ),
         "error_message": error_message,
         "submitted_url": submitted_url,
-        "is_vip": _check_vip(request),
+        "is_vip": is_vip,
     }
     html = render_to_string("downloader/site.html", context, request=request)
     return HttpResponse(html)
@@ -147,7 +184,9 @@ def downloader_download_view(request: HttpRequest, site_key: str = "") -> HttpRe
     if not raw_url:
         return HttpResponseBadRequest("Missing 'url' parameter.")
 
-    # 3. Resolve stream and redirect
+    # 3. A playlist track link has no format id — it downloads with the default
+    #    best stream, so no format lookup is needed.
+    # 4. Resolve stream and redirect
     try:
         result = YtDlpService.resolve_download_stream(raw_url, site_key, format_id)
     except DownloaderError as exc:

@@ -499,3 +499,33 @@ class PlaylistSeoTests(TestCase):
         cfg = get_site_seo("y2mate", "en")
         self.assertIn(html_escape(cfg["playlist"]["title"]), html)
 
+
+class SiteBrandingTests(TestCase):
+    """Each downloader site must declare its own favicon and avatar."""
+
+    def test_every_site_page_links_the_generated_icons(self):
+        for site_key in SITE_KEYS:
+            resp = self.client.get(f"/{site_key}/")
+            html = resp.content.decode("utf-8")
+            self.assertIn('href="/static/img/favicon.ico"', html, site_key)
+            self.assertIn('href="/static/img/favicon-32.png"', html, site_key)
+            self.assertIn('href="/static/img/apple-touch-icon.png"', html, site_key)
+
+    def test_every_site_page_renders_the_avatar_in_the_header(self):
+        for site_key in SITE_KEYS:
+            resp = self.client.get(f"/{site_key}/")
+            html = resp.content.decode("utf-8")
+            self.assertIn('class="brand-avatar"', html)
+            self.assertIn('src="/static/img/avatar.png"', html)
+
+    def test_subdomain_pages_keep_the_icons(self):
+        resp = self.client.get("/", HTTP_HOST="snaptik.kaizan.io.vn")
+        html = resp.content.decode("utf-8")
+        self.assertIn('href="/static/img/favicon.ico"', html)
+
+    def test_portfolio_no_longer_uses_the_raw_jpeg_as_favicon(self):
+        resp = self.client.get("/")
+        html = resp.content.decode("utf-8")
+        self.assertIn('href="/static/img/favicon.ico"', html)
+        self.assertNotIn('img/logo.jpg" type="image/jpeg"', html)
+

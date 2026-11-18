@@ -7,6 +7,10 @@
     <meta name="description" content="{{ seo.meta_description }}">
     <meta name="keywords" content="{{ seo.keywords|join:', ' }}">
     <link rel="canonical" href="{{ canonical }}">
+    {% load static %}
+    <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+    <link rel="icon" type="image/png" href="{% static 'img/favicon-32.png' %}" sizes="32x32">
+    <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
     {% for hl in hreflangs %}
     <link rel="alternate" hreflang="{{ hl.lang }}" href="{{ hl.url }}">
     {% endfor %}
@@ -66,6 +70,14 @@
         .brand {
             font-size: 1.1rem; font-weight: 700; color: var(--accent);
             letter-spacing: -0.02em;
+            display: inline-flex; align-items: center; gap: 0.55rem;
+        }
+        .brand-avatar {
+            width: 34px; height: 34px; display: block;
+            border: 1px solid var(--accent);
+            box-shadow: 0 0 0 1px #000, 0 0 14px var(--accent-soft);
+            object-fit: cover;
+            image-rendering: auto;
         }
         .badge {
             font-size: 0.65rem; letter-spacing: 0.08em;
@@ -317,7 +329,10 @@
     <header>
         <div class="container">
             <div>
-                <span class="brand">{{ seo.brand }}</span>
+                <span class="brand">
+                    <img class="brand-avatar" src="{% static 'img/avatar.png' %}" alt="{{ seo.brand }} avatar" width="34" height="34">
+                    {{ seo.brand }}
+                </span>
                 <span class="badge">{{ seo.badge }}</span>
             </div>
             <div class="nav-bar">

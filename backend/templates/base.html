@@ -36,6 +36,12 @@
                 <a href="/about/"{% if active_nav == 'about' %} class="active"{% endif %}>About</a>
                 <a href="/theme/toggle/?next={{ request.path }}" class="theme-toggle"
                    title="Toggle dark/light theme">{% if theme == 'light' %}◐{% else %}◑{% endif %}</a>
+                {% if request.user.is_authenticated %}
+                <span class="user-info">{{ request.user.username }}</span>
+                <a href="/logout/?next={{ request.path }}" class="nav-logout">Logout</a>
+                {% else %}
+                <a href="/login/?next={{ request.path }}" class="nav-login">Login</a>
+                {% endif %}
             </nav>
         </div>
     </header>

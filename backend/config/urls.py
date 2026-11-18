@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import RedirectView
 
+from apps.accounts.web_views import login_view, register_view, logout_view
 from apps.tools.web_views import (
     home_view,
     tools_list_view,
@@ -20,6 +21,11 @@ handler500 = handlers.server_error
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+
+    # SSR Auth pages
+    path('login/', login_view, name='login'),
+    path('register/', register_view, name='register'),
+    path('logout/', logout_view, name='logout'),
 
     # API routes (keep existing)
     path('api/auth/', include('apps.accounts.urls', namespace='accounts')),

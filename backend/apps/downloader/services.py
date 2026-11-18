@@ -268,3 +268,94 @@ class YtDlpService:
             "ext": ext,
             "title": media["title"],
         }
+
+    @classmethod
+    def is_playlist_url(cls, raw_url: str, site_key: str) -> bool:
+        """Detect if URL is a playlist/folder/set."""
+        url = (raw_url or "").strip().lower()
+        if site_key == "y2mate":
+            return "list=" in url or "/playlist" in url
+        if site_key == "snapsound":
+            return "/sets/" in url
+        return False
+
+    @classmethod
+    def extract_playlist(cls, raw_url: str, site_key: str, max_items: int = 5) -> dict[str, Any]:
+        """
+        Extract playlist/folder metadata. Returns up to max_items tracks.
+        Each track contains the same structure as extract_media() output.
+        """
+        url = cls.validate_url(raw_url, site_key)
+
+        if site_key == "snaptik":
+            raise DownloaderError("TikTok does not support playlist/folder downloads.")
+
+        ydl_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": False,
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "playlistend": max_items + 20,  # fetch extra in case some fail
+        }
+
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                raw_info = ydl.extract_info(url, download=False)
+                info = ydl.sanitize_info(raw_info) if raw_info else {}
+        except Exception as exc:
+            err_str = str(exc)
+            if "404" in err_str:
+                raise DownloaderError(
+                    "Playlist/folder not found (404). It may have been deleted or the link is incorrect."
+                ) from exc
+            raise DownloaderError(f"Could not extract playlist: {exc}") from exc
+
+        if not info:
+            raise DownloaderError("No playlist data found at the provided URL.")
+
+        entries = info.get("entries") or []
+        if not entries:
+            raise DownloaderError("This playlist appears to be empty.")
+
+        # Playlist-level metadata
+        playlist_title = info.get("title") or "Untitled Playlist"
+        playlist_uploader = info.get("uploader") or info.get("channel") or "Creator"
+        total_count = info.get("playlist_count") or len(entries)
+
+        # Extract individual tracks (up to max_items)
+        tracks: list[dict[str, Any]] = []
+        for entry in entries:
+            if len(tracks) >= max_items:
+                break
+            if not entry:
+                continue
+
+            entry_url = entry.get("url") or entry.get("webpage_url") or ""
+            entry_id = entry.get("id") or ""
+            entry_title = entry.get("title") or f"Track {len(tracks) + 1}"
+            entry_duration = entry.get("duration") or 0
+            entry_thumbnail = entry.get("thumbnail") or entry.get("thumbnails", [{}])[0].get("url", "") if entry.get("thumbnails") else ""
+            entry_uploader = entry.get("uploader") or entry.get("channel") or playlist_uploader
+
+            tracks.append({
+                "id": entry_id,
+                "title": entry_title,
+                "uploader": entry_uploader,
+                "duration": entry_duration,
+                "duration_display": _format_duration(entry_duration),
+                "thumbnail": entry_thumbnail,
+                "url": entry_url,
+                "webpage_url": entry.get("webpage_url") or entry_url,
+            })
+
+        return {
+            "is_playlist": True,
+            "playlist_title": playlist_title,
+            "playlist_uploader": playlist_uploader,
+            "total_count": total_count,
+            "fetched_count": len(tracks),
+            "max_items": max_items,
+            "is_truncated": total_count > max_items,
+            "tracks": tracks,
+        }

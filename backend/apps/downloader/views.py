@@ -65,6 +65,13 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         except DownloaderError as exc:
             error_message = str(exc)
 
+    # Check VIP status
+    is_vip = False
+    if request.user.is_authenticated:
+        vip = getattr(request.user, 'vip', None)
+        if vip and vip.is_vip_active:
+            is_vip = True
+
     context = {
         "seo": seo,
         "lang": lang,
@@ -75,6 +82,7 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         "media": media,
         "error_message": error_message,
         "submitted_url": submitted_url,
+        "is_vip": is_vip,
     }
 
     html = render_to_string("downloader/site.html", context, request=request)

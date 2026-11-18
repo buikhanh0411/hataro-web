@@ -101,7 +101,17 @@ class YtDlpService:
                 raw_info = ydl.extract_info(url, download=False)
                 info = ydl.sanitize_info(raw_info) if raw_info else {}
         except Exception as exc:
-            raise DownloaderError(f"Could not extract media from URL: {exc}") from exc
+            err_str = str(exc)
+            if "404" in err_str:
+                raise DownloaderError(
+                    "Track/video not found (404). It may have been deleted or the link is incorrect. "
+                    "Please check the URL and try again."
+                ) from exc
+            if "403" in err_str or "Forbidden" in err_str:
+                raise DownloaderError(
+                    "Access denied. This content may be private or geo-restricted."
+                ) from exc
+            raise DownloaderError(f"Could not extract media: {exc}") from exc
 
         if not info:
             raise DownloaderError("No media found at the provided URL.")

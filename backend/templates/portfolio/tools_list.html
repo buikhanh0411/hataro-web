@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}Tools — Hataro{% endblock %}
+{% block meta_description %}Browse all tools and projects by Hataro. Free video downloaders, developer utilities, and experiments.{% endblock %}
+{% block og_title %}Tools — Hataro{% endblock %}
+
+{% block content %}
+<section style="padding: 1rem 0;">
+    <h1 style="font-family: var(--font-mono); font-size: 1.3rem; font-weight: 700; color: var(--text-heading); margin-bottom: 0.5rem;">
+        All Tools
+    </h1>
+    <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 1.5rem;">
+        Tools, apps, and experiments built by Hataro.
+    </p>
+
+    <!-- Search & Filter -->
+    <form method="get" action="">
+        <div class="search-box">
+            <input type="text" name="q" placeholder="Search tools..." value="{{ query|default:'' }}">
+            <button type="submit">Search</button>
+        </div>
+    </form>
+
+    {% if tags %}
+    <div style="margin-bottom: 1.5rem;">
+        <a href="/tools/" class="tag{% if not active_tag %} tag--active{% endif %}">All</a>
+        {% for t in tags %}
+        <a href="/tools/?tag={{ t }}" class="tag{% if t == active_tag %} tag--active{% endif %}">{{ t }}</a>
+        {% endfor %}
+    </div>
+    {% endif %}
+
+    <!-- Tool Grid -->
+    {% if tools %}
+    <div class="card-grid">
+        {% for tool in tools %}
+        <a href="/tools/{{ tool.slug }}/" class="card" style="text-decoration:none; color:inherit;">
+            {% with first_img=tool.images.first %}
+            {% if first_img %}
+            <img src="{{ first_img.image_url }}" alt="{{ tool.title }}" class="card-img" loading="lazy">
+            {% endif %}
+            {% endwith %}
+            <h3>{{ tool.title }}</h3>
+            <p>{{ tool.short_description }}</p>
+            <div class="card-meta">
+                <span class="tag{% if not tool.is_paid %} badge-free{% else %} badge-paid{% endif %}">
+                    {% if not tool.is_paid %}FREE{% else %}{{ tool.price|floatformat:0 }}đ{% endif %}
+                </span>
+                {% if tool.tag %}<span class="tag">{{ tool.tag }}</span>{% endif %}
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">No tools found{% if query %} for "{{ query }}"{% endif %}.</div>
+    {% endif %}
+
+    <!-- Pagination -->
+    {% if page_obj.has_other_pages %}
+    <div class="pagination">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if query %}&q={{ query }}{% endif %}{% if active_tag %}&tag={{ active_tag }}{% endif %}">&laquo;</a>
+        {% endif %}
+        {% for num in page_obj.paginator.page_range %}
+        {% if num == page_obj.number %}
+        <span class="active">{{ num }}</span>
+        {% elif num > page_obj.number|add:"-3" and num < page_obj.number|add:"3" %}
+        <a href="?page={{ num }}{% if query %}&q={{ query }}{% endif %}{% if active_tag %}&tag={{ active_tag }}{% endif %}">{{ num }}</a>
+        {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if query %}&q={{ query }}{% endif %}{% if active_tag %}&tag={{ active_tag }}{% endif %}">&raquo;</a>
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
+{% endblock %}

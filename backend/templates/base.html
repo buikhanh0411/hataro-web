@@ -1,0 +1,60 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ theme|default:'dark' }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Hataro — Independent Developer & Builder{% endblock %}</title>
+    <meta name="description" content="{% block meta_description %}Hataro builds tools, apps, and experiments for the web. Free video downloaders and developer utilities.{% endblock %}">
+    {% block meta_extra %}{% endblock %}
+    <link rel="canonical" href="{% block canonical %}{{ request.build_absolute_uri }}{% endblock %}">
+    <link rel="icon" href="{% static 'img/logo.jpg' %}" type="image/jpeg">
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{% block og_title %}Hataro{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}Independent developer & builder.{% endblock %}">
+    <meta property="og:url" content="{{ request.build_absolute_uri }}">
+    <meta property="og:site_name" content="Hataro">
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="{% block tw_title %}Hataro{% endblock %}">
+
+    {% block json_ld %}{% endblock %}
+
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <header class="site-header">
+        <div class="container">
+            <a href="/" class="site-logo">hataro_</a>
+            <nav class="site-nav">
+                <a href="/"{% if active_nav == 'home' %} class="active"{% endif %}>Home</a>
+                <a href="/tools/"{% if active_nav == 'tools' %} class="active"{% endif %}>Tools</a>
+                <a href="/about/"{% if active_nav == 'about' %} class="active"{% endif %}>About</a>
+                <a href="/theme/toggle/?next={{ request.path }}" class="theme-toggle"
+                   title="Toggle dark/light theme">{% if theme == 'light' %}◐{% else %}◑{% endif %}</a>
+            </nav>
+        </div>
+    </header>
+
+    <main class="page-content">
+        <div class="container">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+
+    <footer class="site-footer">
+        <div class="container">
+            <span class="footer-copy">© 2026 Hataro</span>
+            <div class="footer-links">
+                <a href="https://github.com/buikhanh0411" target="_blank" rel="noopener">GitHub</a>
+                <a href="https://web.facebook.com/buikhanh0411" target="_blank" rel="noopener">Facebook</a>
+                <a href="mailto:khanhdacodau2007@gmail.com">Email</a>
+            </div>
+        </div>
+    </footer>
+</body>
+</html>

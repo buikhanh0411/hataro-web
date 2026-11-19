@@ -7,6 +7,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.accounts.models import VipSubscription, VipPlan
+from apps.downloader.models import DownloadRecord
 from apps.downloader.seo_catalog import (
     SITE_KEYS,
     get_site_seo,
@@ -42,6 +43,18 @@ def _playlist_payload(tracks: int = 5, total: int = 12) -> dict:
             for i in range(1, tracks + 1)
         ],
     }
+
+
+class DownloadRecordTests(TestCase):
+    def test_guest_record_has_no_user_and_keeps_site_and_height(self):
+        from apps.downloader.models import DownloadRecord
+
+        rec = DownloadRecord.objects.create(site_key="y2mate", height=1080, quality="1080p Full HD")
+
+        self.assertIsNone(rec.user)
+        self.assertEqual(rec.site_key, "y2mate")
+        self.assertEqual(rec.height, 1080)
+        self.assertIsNotNone(rec.created_at)
 
 
 class SeoCatalogTests(TestCase):

@@ -7,6 +7,7 @@ Architecture (SOLID):
   - YtDlpService           → orchestrates extraction using above components (S, D)
   - DownloaderError        → single exception type for all downloader errors (I)
   - QuotaService           → decides tier limits and UTC-day usage (S)
+  - QualityGate            → annotates formats as locked per tier (S)
 
 Open/Closed: adding a new platform = add entry to PLATFORM_DOMAINS +
   FormatClassifier — no changes to existing logic.
@@ -90,6 +91,32 @@ class QuotaService:
             created_at__gte=start,
             height__gt=0,
         ).count()
+
+
+# ---------------------------------------------------------------------------
+# Single Responsibility: QualityGate — annotate formats as locked/unlocked
+# ---------------------------------------------------------------------------
+
+class QualityGate:
+    """Marks formats above the requester's tier as locked, without mutating input.
+
+    ``mark`` only sees the quota, so the reason for a lock is derived from the
+    tier: the guest cap means "login", any other cap means "vip". Audio rows
+    carry no ``height`` and are therefore never locked; a ``height`` of 0
+    (unknown) is treated as unlocked.
+    """
+
+    @staticmethod
+    def mark(formats: list[dict], quota: DownloadQuota) -> list[dict]:
+        reason = "login" if quota.max_height == QuotaService.GUEST_MAX_HEIGHT else "vip"
+        marked: list[dict] = []
+        for fmt in formats:
+            entry = dict(fmt)
+            height = entry.get("height") or 0
+            entry["locked"] = bool(height) and height > quota.max_height
+            entry["unlock_reason"] = reason if entry["locked"] else ""
+            marked.append(entry)
+        return marked
 
 
 # ---------------------------------------------------------------------------

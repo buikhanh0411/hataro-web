@@ -14,7 +14,13 @@ from apps.downloader.seo_catalog import (
     get_site_seo,
     build_site_json_ld,
 )
-from apps.downloader.services import QuotaService, YtDlpService, DownloaderError
+from apps.downloader.services import (
+    DownloadQuota,
+    DownloaderError,
+    QualityGate,
+    QuotaService,
+    YtDlpService,
+)
 
 PLAYLIST_URL = "https://www.youtube.com/playlist?list=PL123"
 VIP_UPSELL_MARKER = "Unlock the full playlist"
@@ -188,6 +194,49 @@ class QuotaServiceTests(TestCase):
         request.user = user
 
         self.assertEqual(QuotaService.for_request(request).remaining, 0)
+
+
+class QualityGateTests(TestCase):
+    def _formats(self):
+        return [
+            {"format_id": "18", "height": 360, "quality": "360p"},
+            {"format_id": "22", "height": 720, "quality": "720p HD"},
+            {"format_id": "137", "height": 1080, "quality": "1080p Full HD"},
+            {"format_id": "313", "height": 2160, "quality": "4K UHD"},
+            {"format_id": "default", "height": 0, "quality": "720p HD"},
+        ]
+
+    def test_guest_has_1080_and_4k_locked_with_login_reason(self):
+        quota = DownloadQuota(720, None, False, False)
+
+        marked = QualityGate.mark(self._formats(), quota)
+
+        self.assertFalse(marked[1]["locked"])
+        self.assertTrue(marked[2]["locked"])
+        self.assertEqual(marked[2]["unlock_reason"], "login")
+        self.assertTrue(marked[3]["locked"])
+
+    def test_free_user_has_only_above_1080_locked_with_vip_reason(self):
+        quota = DownloadQuota(1080, 5, False, False)
+
+        marked = QualityGate.mark(self._formats(), quota)
+
+        self.assertFalse(marked[2]["locked"])
+        self.assertTrue(marked[3]["locked"])
+        self.assertEqual(marked[3]["unlock_reason"], "vip")
+
+    def test_vip_locks_nothing(self):
+        quota = DownloadQuota(1_000_000, None, True, True)
+
+        marked = QualityGate.mark(self._formats(), quota)
+
+        self.assertFalse(any(f["locked"] for f in marked))
+
+    def test_audio_rows_are_never_locked(self):
+        quota = DownloadQuota(720, None, False, False)
+        audio = [{"format_id": "140", "bitrate": 128, "quality": "128kbps"}]
+
+        self.assertFalse(QualityGate.mark(audio, quota)[0]["locked"])
 
 
 class SeoCatalogTests(TestCase):

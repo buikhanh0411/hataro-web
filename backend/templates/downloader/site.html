@@ -729,6 +729,14 @@
         var title   = document.getElementById('dlTitle');
         var toast   = document.getElementById('dlToast');
         var lang    = '{{ lang }}';
+        var downloading = false;
+
+        // Block reload / tab close while downloading
+        window.addEventListener('beforeunload', function(e) {
+            if (!downloading) return;
+            e.preventDefault();
+            e.returnValue = '';
+        });
 
         var steps = lang === 'vi'
             ? ['Đang kết nối máy chủ…','Đang tải dữ liệu…','Đang xử lý video…','Đang ghép âm thanh…','Đang hoàn tất…']
@@ -775,6 +783,8 @@
 
             var url = link.getAttribute('href');
 
+            downloading = true;
+
             // Show overlay
             overlay.classList.add('active');
             fill.style.width = '0%';
@@ -808,6 +818,7 @@
                 // Hide overlay after a moment
                 setTimeout(function() {
                     overlay.classList.remove('active');
+                    downloading = false;
                     // Clean up iframe later
                     setTimeout(function() { iframe.remove(); }, 60000);
                 }, 2000);

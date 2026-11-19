@@ -10,7 +10,7 @@ The site runs on `kaizan.io.vn` and serves three dedicated downloader properties
 | **SnapTik** | `snaptik.kaizan.io.vn` | TikTok video without watermark, TikTok audio |
 | **SnapSound** | `snapsound.kaizan.io.vn` | SoundCloud tracks and sets → MP3 |
 
-Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), in English (default) and Vietnamese (`/vi/...`).
+Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), with explicit `/en/<site_key>/` and `/vi/<site_key>/` routes for SEO plus an instant client-side EN/VN toggle on every page.
 
 > This repo used to ship a React SPA in `frontend/`. That is gone. Everything is Django templates now — Google gets complete HTML on the first byte, with no JS required to render content.
 
@@ -25,7 +25,7 @@ Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, 
 - **Quality tiers** — guests get 720p unlimited, signed-in free users 1080p with 5 video downloads per UTC day, VIP 4K unlimited. Audio is never capped and never counted. The gate is enforced server-side, so asking the endpoint for a locked `format_id` is a 403.
 - **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. Track links carry no `format_id`, so the server degrades them to the highest quality the tier allows.
 - **Accounts** — server-rendered login / register / logout on Django sessions, plus a DRF + JWT API under `/api/`.
-- **Bilingual** — English first, Vietnamese under `/vi/`.
+- **Bilingual** — Explicit `/en/` and `/vi/` routes for search engines, plus instant client-side EN/VN switching (saved per tool in `localStorage`).
 
 ---
 
@@ -66,10 +66,10 @@ cd backend
 Then open:
 
 - http://localhost:8000/ — portfolio
-- http://localhost:8000/y2mate/ — YouTube downloader
-- http://localhost:8000/snaptik/ — TikTok downloader
-- http://localhost:8000/snapsound/ — SoundCloud downloader
-- http://localhost:8000/vi/y2mate/ — Vietnamese variant
+- http://localhost:8000/y2mate/ — YouTube downloader (or `/en/y2mate/`, `/vi/y2mate/`)
+- http://localhost:8000/snaptik/ — TikTok downloader (or `/en/snaptik/`, `/vi/snaptik/`)
+- http://localhost:8000/snapsound/ — SoundCloud downloader (or `/en/snapsound/`, `/vi/snapsound/`)
+- http://localhost:8000/pricing/ — VIP pricing (USD & VND tabs)
 - http://localhost:8000/admin/ — admin
 
 **If the page loads without CSS**, you skipped `collectstatic`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-bẫy-whitenoise-css-trả-404).

@@ -58,10 +58,12 @@ curl -s -i "http://127.0.0.1:8000/theme/toggle/?next=/tools/"
 
 | Method | Path (route-based) | Path (subdomain) | Query | Kết quả |
 |---|---|---|---|---|
-| GET | `/<site_key>/` | `/` | `url` (tuỳ chọn) | 200 HTML. `url` sai/không extract được → **vẫn 200**, lỗi hiện trong `.error-msg` |
-| GET | `/vi/<site_key>/` | `/vi/` | `url` | 200 HTML bản VI |
-| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB) và header `Content-Disposition`; xem bảng lỗi bên dưới |
-| GET | `/<site_key>/sitemap.xml` | `/sitemap.xml` | — | `application/xml`, đúng 2 `<url>` (EN + VI) |
+| GET | `/<site_key>/` | `/` | `url` (tuỳ chọn) | 200 HTML (mặc định EN, có nút toggle EN/VN client-side). `url` sai/không extract được → **vẫn 200**, lỗi hiện trong `.error-msg` |
+| GET | `/en/<site_key>/` | `/en/` | `url` | 200 HTML bản EN (route rõ ràng cho SEO + toggle EN/VN) |
+| GET | `/vi/<site_key>/` | `/vi/` | `url` | 200 HTML bản VI (route rõ ràng cho SEO + toggle EN/VN) |
+| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB hoặc ffmpeg merge) và header `Content-Disposition`; xem bảng lỗi bên dưới |
+| GET | `/<site_key>/sitemap.xml` | `/sitemap.xml` | — | `application/xml`, đúng 2 `<url>` (`/en/...` + `/vi/...`) |
+| GET | `/pricing/` | — | — | 200 HTML trang bảng giá VIP (2 tab USD/VNĐ song ngữ EN/VI) |
 
 Ví dụ subdomain: `GET https://snaptik.kaizan.io.vn/download/?url=...` được middleware rewrite thành `/snaptik/download/`.
 

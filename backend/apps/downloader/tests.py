@@ -1351,6 +1351,10 @@ class DownloaderViewAndMultiSiteTests(TestCase):
         html = resp.content.decode("utf-8")
         self.assertIn("SnapTik — Download TikTok Video Without Watermark", html)
 
+        resp_en = self.client.get("/en/", HTTP_HOST="snaptik.kaizan.io.vn")
+        self.assertEqual(resp_en.status_code, 200)
+        self.assertIn("SnapTik — Download TikTok Video Without Watermark", resp_en.content.decode("utf-8"))
+
         resp_vi = self.client.get("/vi/", HTTP_HOST="snaptik.kaizan.io.vn")
         self.assertEqual(resp_vi.status_code, 200)
         self.assertIn("Tải Video TikTok Không Logo", resp_vi.content.decode("utf-8"))
@@ -1358,14 +1362,16 @@ class DownloaderViewAndMultiSiteTests(TestCase):
         sitemap_resp = self.client.get("/sitemap.xml", HTTP_HOST="snaptik.kaizan.io.vn")
         self.assertEqual(sitemap_resp.status_code, 200)
         xml = sitemap_resp.content.decode("utf-8")
-        self.assertIn("https://snaptik.kaizan.io.vn/", xml)
+        self.assertIn("https://snaptik.kaizan.io.vn/en/", xml)
         self.assertIn("https://snaptik.kaizan.io.vn/vi/", xml)
 
     def test_search_form_posts_to_the_site_page_on_routes_and_subdomains(self):
         cases = [
-            ("/y2mate/", None, 'action="/y2mate/"'),
+            ("/y2mate/", None, 'action="/en/y2mate/"'),
+            ("/en/y2mate/", None, 'action="/en/y2mate/"'),
             ("/vi/y2mate/", None, 'action="/vi/y2mate/"'),
-            ("/", "snaptik.kaizan.io.vn", 'action="/"'),
+            ("/", "snaptik.kaizan.io.vn", 'action="/en/"'),
+            ("/en/", "snaptik.kaizan.io.vn", 'action="/en/"'),
             ("/vi/", "snaptik.kaizan.io.vn", 'action="/vi/"'),
         ]
         for path, host, expected in cases:
@@ -1748,7 +1754,7 @@ class DownloadPageGateTests(TestCase):
         self.assertIn('href="#vip-upsell"', html)
         self.assertIn('id="vip-upsell"', html)
         expected_next = quote(
-            "/y2mate/?url=" + quote("https://www.youtube.com/watch?v=abc", safe=""),
+            "/en/y2mate/?url=" + quote("https://www.youtube.com/watch?v=abc", safe=""),
             safe="/",
         )
         self.assertIn(f'href="/login/?next={expected_next}"', html)
@@ -1986,7 +1992,7 @@ class DownloadRefusalPageTests(TestCase):
         resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
 
         html = resp.content.decode()
-        self.assertIn('action="/y2mate/"', html)
+        self.assertIn('action="/en/y2mate/"', html)
         self.assertNotIn('action=""', html)
 
     @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
@@ -1997,7 +2003,7 @@ class DownloadRefusalPageTests(TestCase):
 
         self.assertEqual(resp.status_code, 403)
         html = resp.content.decode()
-        expected_next = quote("/y2mate/?url=" + quote(self.URL, safe=""), safe="/")
+        expected_next = quote("/en/y2mate/?url=" + quote(self.URL, safe=""), safe="/")
         self.assertIn(f'href="/login/?next={expected_next}"', html)
         self.assertNotIn("next=/y2mate/download/", html)
 
@@ -2012,7 +2018,7 @@ class DownloadRefusalPageTests(TestCase):
 
         self.assertEqual(resp.status_code, 429)
         html = resp.content.decode()
-        expected_next = quote("/y2mate/?url=" + quote(self.URL, safe=""), safe="/")
+        expected_next = quote("/en/y2mate/?url=" + quote(self.URL, safe=""), safe="/")
         self.assertIn(f'href="/logout/?next={expected_next}"', html)
         self.assertNotIn("next=/y2mate/download/", html)
 

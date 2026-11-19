@@ -77,11 +77,12 @@ Với mỗi request:
 2. Nếu `host.startswith(sub_key + ".")` → set:
    - `request.downloader_site_key = sub_key`
    - `request.downloader_base_domain = host[len(sub_key)+1:]` (vd `kaizan.io.vn`)
-3. Rewrite **chỉ 4 path chính xác**:
+3. Rewrite **chỉ 5 path chính xác**:
 
 | Path nhận vào | `path_info` sau rewrite |
 |---|---|
 | `/` | `/{site_key}/` |
+| `/en/` | `/en/{site_key}/` |
 | `/vi/` | `/vi/{site_key}/` |
 | `/download/` | `/{site_key}/download/` |
 | `/sitemap.xml` | `/{site_key}/sitemap.xml` |
@@ -96,13 +97,14 @@ Cùng một view phục vụ cả hai kiểu truy cập:
 
 ```python
 # apps/downloader/urls.py
+path("en/<str:site_key>/", views.downloader_site_view, {"lang": "en"}, name="site-en"),
 path("vi/<str:site_key>/", views.downloader_site_view, {"lang": "vi"}, name="site-vi"),
 path("<str:site_key>/", views.downloader_site_view, name="site"),
 path("<str:site_key>/download/", views.downloader_download_view, name="download"),
 path("<str:site_key>/sitemap.xml", views.downloader_sitemap_view, name="sitemap"),
 ```
 
-→ `https://kaizan.io.vn/snaptik/`, `/vi/snaptik/`, `/snaptik/download/`, `/snaptik/sitemap.xml` đều hoạt động.
+→ `https://kaizan.io.vn/snaptik/`, `/en/snaptik/`, `/vi/snaptik/`, `/snaptik/download/`, `/snaptik/sitemap.xml` đều hoạt động.
 
 ### 3.3 Subdomain thắng path
 
@@ -115,7 +117,7 @@ return sub if sub else site_key
 
 Hệ quả (hành vi thật, không phải bug đã sửa): trên `snaptik.kaizan.io.vn`, truy cập `/y2mate/` vẫn render **SnapTik** (vì subdomain override), nhưng URL trên thanh địa chỉ là `/y2mate/`. Dropdown "☰ Tools" trong `downloader/site.html` dùng link tuyệt đối `/y2mate/`, `/snaptik/`, `/snapsound/` nên **không chuyển site được khi đang ở subdomain** — chỉ có tác dụng ở domain gốc (route-based).
 
-Tương tự, `_SiteUrlBuilder.site_path()` trả `"/"` hoặc `"/vi/"` khi request đến từ subdomain, và `"/{site_key}/"` khi route-based. Vì vậy canonical/hreflang/sitemap tự đúng theo từng kiểu truy cập; form tìm kiếm dùng lại chính giá trị này làm `action`, để trang từ chối (403/429) không submit ngược vào endpoint tải.
+Tương tự, `_SiteUrlBuilder.site_path(lang)` trả `"/en/"` hoặc `"/vi/"` khi request đến từ subdomain, và `"/en/{site_key}/"` hoặc `"/vi/{site_key}/"` khi route-based. Vì vậy canonical/hreflang/sitemap tự đúng theo từng kiểu truy cập; form tìm kiếm dùng lại chính giá trị này làm `action` (và tự cập nhật khi bấm nút chuyển ngôn ngữ EN/VN), để trang từ chối (403/429) không submit ngược vào endpoint tải.
 
 ### 3.4 Thứ tự URL trong `config/urls.py`
 
@@ -125,8 +127,8 @@ Tương tự, `_SiteUrlBuilder.site_path()` trả `"/"` hoặc `"/vi/"` khi requ
 3. api/auth/  api/  api/products/*               ← API + redirect cũ
 4. robots.txt  sitemap.xml                       ← SEO files
 5. theme/toggle/
-6. tools/<slug:slug>/   tools/   about/          ← portfolio
-7. include('apps.downloader.urls')               ← /vi/<site>/ , /<site>/ ...
+6. pricing/   tools/<slug:slug>/   tools/   about/ ← pricing & portfolio
+7. include('apps.downloader.urls')               ← /en/<site>/, /vi/<site>/, /<site>/ ...
 8. '' home_view                                  ← path rỗng
 ```
 
@@ -250,9 +252,14 @@ Link "Download" trong `templates/downloader/site.html` trỏ đúng `/{{ site_ke
 ## 6. i18n
 
 - `LANGUAGE_CODE = "en-us"`, `USE_I18N = True`, **nhưng**: không có `LocaleMiddleware`, không có thư mục `locale/`, template không dùng `{% trans %}`.
-- VI được làm **thủ công theo route**: pattern `vi/<str:site_key>/` truyền `{"lang": "vi"}` vào view; chuỗi UI trong `site.html` switch bằng `{% if lang == 'vi' %}`; nội dung dài lấy từ `SEO_CATALOG[key]["vi"]`.
-- `<html lang="{{ lang }}">` + 3 `hreflang`: `en`, `vi`, `x-default` → **x-default luôn trỏ bản EN**.
-- Subdomain: EN = `/`, VI = `/vi/`. Route-based: EN = `/{site}/`, VI = `/vi/{site}/`.
+- **Hỗ trợ cả route-based SEO và client-side toggle**:
+  - Route rõ ràng: `en/<str:site_key>/` (`lang="en"`), `vi/<str:site_key>/` (`lang="vi"`), và `/<str:site_key>/` (mặc định `lang="en"`).
+  - View truyền cả `seo_en` và `seo_vi` từ `SEO_CATALOG` vào context, đồng thời render thẻ SEO `<head>` (`<title>`, meta, OpenGraph, JSON-LD) theo `lang` của route để crawler index chính xác.
+  - Trong `site.html`, toàn bộ nội dung body được bọc bằng `<span data-lang="en">` / `<span data-lang="vi">` (hoặc `<div data-lang="...">`). CSS ẩn phần không khớp với `body[data-lang]`, cho phép người dùng bấm nút **EN / VN** chuyển ngôn ngữ tức thì ngay trên trang (lưu vào `localStorage` theo từng tool `dl_lang_<site_key>`).
+- Khi endpoint `/<site_key>/download/` trả về trang lỗi 403/429, `_detect_lang(request)` tự nhận diện ngôn ngữ từ `path_info` hoặc header `Referer` để render đúng ngôn ngữ người dùng đang xem.
+- `<html lang="{{ lang }}">` + 3 `hreflang`: `en`, `vi`, `x-default` → **x-default luôn trỏ bản EN** (`/en/<site_key>/` hoặc `/en/` trên subdomain).
+- Subdomain: EN = `/en/` (hoặc `/`), VI = `/vi/`. Route-based: EN = `/en/{site}/` (hoặc `/{site}/`), VI = `/vi/{site}/`.
+- Trang `/pricing/` cũng có 2 tab chuyển đổi **USD ($) / VNĐ (₫)** kèm song ngữ EN/VI client-side.
 - Portfolio (`/`, `/tools/`, `/about/`, `/login/`, `/register/`) **chỉ có EN**, không có bản VI.
 
 ---

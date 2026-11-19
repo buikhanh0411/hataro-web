@@ -529,8 +529,17 @@ class YtDlpService:
             is_video = any(f is chosen for f in videos)
 
         ext = chosen["ext"].lower()
+
+        # For video-only formats, pick the best compatible audio for merging
+        audio_url = ""
+        if is_video and not chosen.get("has_audio") and audios:
+            best_audio = cls._best_audio_for_merge(audios, ext)
+            if best_audio:
+                audio_url = best_audio["url"]
+
         return {
             "stream_url": chosen["url"],
+            "audio_url": audio_url,
             "filename": MediaFormatter.safe_filename(media["title"], ext),
             "ext": ext,
             "title": media["title"],
@@ -605,6 +614,29 @@ class YtDlpService:
         }
 
     # --- Private helpers ---
+
+    @staticmethod
+    def _best_audio_for_merge(
+        audios: list[dict[str, Any]], video_ext: str
+    ) -> dict[str, Any] | None:
+        """Pick the best audio format whose container is compatible with *video_ext*.
+
+        MP4 video pairs with M4A/MP4 audio (AAC) for a clean ``-c copy`` merge;
+        WEBM pairs with WEBM audio (Opus/Vorbis). When no native match exists,
+        fall back to the highest-bitrate audio regardless of container — ffmpeg
+        can still mux it, though it may need a codec copy into a compatible
+        wrapper.  Audios are already sorted by descending bitrate from dedup.
+        """
+        if video_ext in ("mp4", "m4a"):
+            compatible_exts = ("m4a", "mp4")
+        elif video_ext == "webm":
+            compatible_exts = ("webm",)
+        else:
+            compatible_exts = ()
+
+        preferred = [a for a in audios if a["ext"].lower() in compatible_exts]
+        candidates = preferred or audios
+        return candidates[0] if candidates else None
 
     @staticmethod
     def _best_under_cap(

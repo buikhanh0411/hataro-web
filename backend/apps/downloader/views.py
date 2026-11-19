@@ -64,6 +64,57 @@ def _quality_message(request: HttpRequest) -> str:
     return VIP_REQUIRED_MESSAGE if request.user.is_authenticated else LOGIN_REQUIRED_MESSAGE
 
 
+def _try_record_download(
+    request: HttpRequest,
+    quota,
+    result: dict,
+    site_key: str,
+    raw_url: str,
+    *,
+    upstream=None,
+) -> HttpResponse | None:
+    """Record a download atomically, returning a 429 response on quota exhaustion.
+
+    When ``upstream`` is not ``None`` it is closed if an error or exhaustion
+    occurs (plain-proxy path). Returns ``None`` on success so the caller can
+    proceed with streaming.
+    """
+    user_model = get_user_model()
+    exhausted = False
+    try:
+        with transaction.atomic():
+            if result["is_video"] and not quota.is_vip and request.user.is_authenticated:
+                list(
+                    user_model.objects.select_for_update()
+                    .filter(pk=request.user.pk)
+                    .values_list("pk", flat=True)
+                )
+                if QuotaService.used_today(request.user) >= QuotaService.DAILY_FREE_VIDEO_LIMIT:
+                    exhausted = True
+
+            if not exhausted:
+                QuotaService.record_download(
+                    request.user,
+                    site_key,
+                    result["height"],
+                    result["quality"],
+                    is_video=result["is_video"],
+                )
+    except Exception:
+        if upstream is not None:
+            upstream.close()
+        raise
+
+    if exhausted:
+        if upstream is not None:
+            upstream.close()
+        return _render_site(
+            request, site_key, "en", status=429, quota=quota,
+            submitted_url=raw_url, quota_notice=_daily_limit_message(),
+        )
+    return None
+
+
 def _is_over_cap(result: dict, max_height: int) -> bool:
     """Whether a resolved video exceeds ``max_height``.
 
@@ -334,44 +385,40 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
             submitted_url=raw_url, quota_notice=_daily_limit_message(),
         )
 
-    # 7. Open upstream — a failure here must not count as a download
+    # 7–9. Two paths: ffmpeg merge (video-only + audio) or plain proxy.
+    uses_merge = bool(result.get("audio_url")) and streaming.can_merge()
+
+    if uses_merge:
+        # ffmpeg handles upstream fetching itself; record the download, then
+        # hand off to the merge streamer.
+        _record_or_429 = _try_record_download(
+            request, quota, result, site_key, raw_url, upstream=None,
+        )
+        if _record_or_429 is not None:
+            return _record_or_429
+
+        try:
+            return streaming.merge_response(
+                result["stream_url"],
+                result["audio_url"],
+                result["filename"],
+                result["ext"],
+            )
+        except DownloaderError as exc:
+            return HttpResponseBadRequest(str(exc))
+
+    # 7. Plain proxy — open upstream first (a failure must not count as a download)
     try:
         upstream = streaming.upstream_body(result["stream_url"])
     except DownloaderError as exc:
         return HttpResponseBadRequest(str(exc))
 
-    # 8. Only a successful open is recorded; close upstream on DB error or race
-    user_model = get_user_model()
-    exhausted = False
-    try:
-        with transaction.atomic():
-            if result["is_video"] and not quota.is_vip and request.user.is_authenticated:
-                list(
-                    user_model.objects.select_for_update()
-                    .filter(pk=request.user.pk)
-                    .values_list("pk", flat=True)
-                )
-                if QuotaService.used_today(request.user) >= QuotaService.DAILY_FREE_VIDEO_LIMIT:
-                    exhausted = True
-
-            if not exhausted:
-                QuotaService.record_download(
-                    request.user,
-                    site_key,
-                    result["height"],
-                    result["quality"],
-                    is_video=result["is_video"],
-                )
-    except Exception:
-        upstream.close()
-        raise
-
-    if exhausted:
-        upstream.close()
-        return _render_site(
-            request, site_key, "en", status=429, quota=quota,
-            submitted_url=raw_url, quota_notice=_daily_limit_message(),
-        )
+    # 8. Record download; close upstream on DB error or quota race
+    _record_or_429 = _try_record_download(
+        request, quota, result, site_key, raw_url, upstream=upstream,
+    )
+    if _record_or_429 is not None:
+        return _record_or_429
 
     # 9. Relay it
     try:

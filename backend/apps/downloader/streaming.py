@@ -4,7 +4,10 @@ Owns every HTTP concern of the download endpoint (upstream request, chunking,
 response headers). ``views`` only orchestrates: it decides *whether* to stream,
 this module knows *how*.
 """
+import logging
 import re
+import shutil
+import subprocess
 from urllib.parse import quote
 
 import requests
@@ -12,12 +15,17 @@ from django.http import StreamingHttpResponse
 
 from apps.downloader.services import DownloaderError
 
+logger = logging.getLogger(__name__)
+
 #: Bytes read per ``iter_content`` call.
 CHUNK_SIZE = 1024 * 1024
 #: ``(connect, read)`` timeout in seconds.
 TIMEOUT = (10, 60)
 
 USER_AGENT = "Mozilla/5.0"
+
+#: Resolved once at import time; ``None`` when ffmpeg is not installed.
+FFMPEG_PATH: str | None = shutil.which("ffmpeg")
 
 #: Everything outside printable ASCII is unsafe inside a quoted HTTP header,
 #: and ``"``/``\`` would need escaping Django does not do for us.
@@ -116,3 +124,111 @@ def _chunks(response):
                 yield chunk
     finally:
         response.close()
+
+
+# ---------------------------------------------------------------------------
+# ffmpeg merge — video-only + audio-only → single muxed file
+# ---------------------------------------------------------------------------
+
+_CONTENT_TYPES = {
+    "mp4": "video/mp4",
+    "webm": "video/webm",
+}
+
+
+def can_merge() -> bool:
+    """Whether ffmpeg is available for video+audio merging."""
+    return FFMPEG_PATH is not None
+
+
+def merge_response(
+    video_url: str,
+    audio_url: str,
+    filename: str,
+    ext: str,
+) -> StreamingHttpResponse:
+    """Merge a video-only and audio-only stream via ffmpeg, piped to the client.
+
+    ffmpeg fetches both URLs itself (no ``upstream_body`` needed), remuxes with
+    ``-c copy`` (no re-encoding — fast), and writes fragmented output to stdout
+    so Django can stream it chunk by chunk.
+
+    The response has no ``Content-Length`` because the final size is unknown
+    until ffmpeg finishes.  Browsers show an indeterminate progress bar; this is
+    acceptable because the alternative (downloading to a temp file first) would
+    double latency and disk usage.
+
+    Raises ``DownloaderError`` if the subprocess fails to start.
+    """
+    if not FFMPEG_PATH:
+        raise DownloaderError("ffmpeg is not available on the server.")
+
+    out_format = "webm" if ext == "webm" else "mp4"
+    content_type = _CONTENT_TYPES.get(out_format, "application/octet-stream")
+
+    # Build the ffmpeg command.
+    # -headers must precede each -i it applies to.
+    ua_header = f"User-Agent: {USER_AGENT}\r\n"
+    cmd = [
+        FFMPEG_PATH,
+        "-loglevel", "error",
+        "-y",
+        "-headers", ua_header,
+        "-i", video_url,
+        "-headers", ua_header,
+        "-i", audio_url,
+        "-c", "copy",
+        "-map", "0:v:0",
+        "-map", "1:a:0",
+    ]
+    if out_format == "mp4":
+        # Fragmented MP4 so the moov atom appears early and stdout is streamable.
+        cmd.extend(["-movflags", "frag_keyframe+empty_moov+faststart"])
+    cmd.extend(["-f", out_format, "pipe:1"])
+
+    try:
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            bufsize=CHUNK_SIZE,
+        )
+    except FileNotFoundError as exc:
+        raise DownloaderError("ffmpeg is not available on the server.") from exc
+    except OSError as exc:
+        raise DownloaderError(f"Could not start ffmpeg: {exc}") from exc
+
+    stream = StreamingHttpResponse(
+        _ffmpeg_chunks(process),
+        content_type=content_type,
+    )
+    stream["Content-Disposition"] = content_disposition(filename)
+    return stream
+
+
+def _ffmpeg_chunks(process: subprocess.Popen):
+    """Yield chunks from ffmpeg stdout, ensuring the process is cleaned up."""
+    try:
+        while True:
+            chunk = process.stdout.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            yield chunk
+    finally:
+        process.stdout.close()
+        # Read any leftover stderr for logging, then reap the process.
+        stderr_tail = b""
+        try:
+            stderr_tail = process.stderr.read(4096) if process.stderr else b""
+        except Exception:
+            pass
+        finally:
+            if process.stderr:
+                process.stderr.close()
+        process.wait()
+        if process.returncode and process.returncode != 0:
+            logger.warning(
+                "ffmpeg exited %d: %s",
+                process.returncode,
+                stderr_tail.decode(errors="replace").strip()[:200],
+            )

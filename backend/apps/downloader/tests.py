@@ -2,8 +2,8 @@ from datetime import timedelta
 from html import escape as html_escape
 from unittest.mock import MagicMock, patch
 
-from django.contrib.auth.models import User
-from django.test import TestCase
+from django.contrib.auth.models import AnonymousUser, User
+from django.test import RequestFactory, TestCase
 from django.utils import timezone
 
 from apps.accounts.models import VipSubscription, VipPlan
@@ -13,7 +13,7 @@ from apps.downloader.seo_catalog import (
     get_site_seo,
     build_site_json_ld,
 )
-from apps.downloader.services import YtDlpService, DownloaderError
+from apps.downloader.services import QuotaService, YtDlpService, DownloaderError
 
 PLAYLIST_URL = "https://www.youtube.com/playlist?list=PL123"
 VIP_UPSELL_MARKER = "Unlock the full playlist"
@@ -55,6 +55,65 @@ class DownloadRecordTests(TestCase):
         self.assertEqual(rec.site_key, "y2mate")
         self.assertEqual(rec.height, 1080)
         self.assertIsNotNone(rec.created_at)
+
+
+class QuotaServiceTests(TestCase):
+    def test_guest_is_capped_at_720_and_unlimited(self):
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+
+        quota = QuotaService.for_request(request)
+
+        self.assertEqual(quota.max_height, 720)
+        self.assertIsNone(quota.remaining)
+        self.assertFalse(quota.is_vip)
+
+    def test_free_user_gets_1080_and_five_per_day(self):
+        user = User.objects.create_user(username="free", password="password123")
+        request = RequestFactory().get("/")
+        request.user = user
+
+        quota = QuotaService.for_request(request)
+
+        self.assertEqual(quota.max_height, 1080)
+        self.assertEqual(quota.remaining, 5)
+
+    def test_vip_gets_everything_and_no_limit(self):
+        user = User.objects.create_user(username="vipuser", password="password123")
+        VipSubscription.objects.create(
+            user=user,
+            plan=VipPlan.MONTHLY,
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        request = RequestFactory().get("/")
+        request.user = user
+
+        quota = QuotaService.for_request(request)
+
+        self.assertEqual(quota.max_height, QuotaService.VIP_MAX_HEIGHT)
+        self.assertIsNone(quota.remaining)
+        self.assertTrue(quota.unlimited_playlist)
+
+    def test_used_today_counts_only_video_rows_from_today(self):
+        user = User.objects.create_user(username="counter", password="password123")
+        DownloadRecord.objects.create(user=user, site_key="y2mate", height=720, quality="720p HD")
+        DownloadRecord.objects.create(user=user, site_key="snapsound", height=0, quality="128kbps")
+        DownloadRecord.objects.create(user=user, site_key="y2mate", height=720, quality="720p HD")
+        old = DownloadRecord.objects.create(user=user, site_key="y2mate", height=720, quality="720p HD")
+        DownloadRecord.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=1))
+
+        self.assertEqual(QuotaService.used_today(user), 2)
+
+    def test_exhausted_quota_reports_zero_remaining(self):
+        user = User.objects.create_user(username="spent", password="password123")
+        for _ in range(5):
+            DownloadRecord.objects.create(
+                user=user, site_key="y2mate", height=1080, quality="1080p Full HD"
+            )
+        request = RequestFactory().get("/")
+        request.user = user
+
+        self.assertEqual(QuotaService.for_request(request).remaining, 0)
 
 
 class SeoCatalogTests(TestCase):

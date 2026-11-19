@@ -6,6 +6,7 @@ Architecture (SOLID):
   - FormatClassifier       → classifies raw yt-dlp formats into video/audio (S, O)
   - YtDlpService           → orchestrates extraction using above components (S, D)
   - DownloaderError        → single exception type for all downloader errors (I)
+  - QuotaService           → decides tier limits and UTC-day usage (S)
 
 Open/Closed: adding a new platform = add entry to PLATFORM_DOMAINS +
   FormatClassifier — no changes to existing logic.
@@ -13,10 +14,15 @@ Dependency Inversion: YtDlpService delegates to URLValidator, FormatClassifier,
   MediaFormatter instead of doing everything inline.
 """
 import re
-from typing import Any
+from datetime import datetime, time
+from datetime import timezone as dt_timezone
+from typing import Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
+from django.utils import timezone
+
+from apps.downloader.models import DownloadRecord
 
 
 # ---------------------------------------------------------------------------
@@ -25,6 +31,65 @@ import yt_dlp
 
 class DownloaderError(Exception):
     """Raised when URL validation or media extraction fails."""
+
+
+# ---------------------------------------------------------------------------
+# Single Responsibility: QuotaService — decides tier and daily usage
+# ---------------------------------------------------------------------------
+
+class DownloadQuota(NamedTuple):
+    """What a requester is allowed: a max video height and optional daily count."""
+
+    max_height: int
+    remaining: int | None
+    is_vip: bool
+    unlimited_playlist: bool
+
+
+class QuotaService:
+    """Single source of truth for tier limits and the UTC-day video count.
+
+    Guests are unlimited (``remaining is None``); authenticated non-VIP users
+    get a daily video allowance; VIP users are unlimited. Only video rows
+    (``height > 0``) count against the allowance — audio never consumes quota.
+    """
+
+    GUEST_MAX_HEIGHT = 720
+    FREE_MAX_HEIGHT = 1080
+    VIP_MAX_HEIGHT = 1_000_000
+    DAILY_FREE_VIDEO_LIMIT = 5
+
+    @classmethod
+    def for_request(cls, request) -> DownloadQuota:
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated:
+            vip = getattr(user, "vip", None)
+            if vip is not None and vip.is_vip_active:
+                return DownloadQuota(cls.VIP_MAX_HEIGHT, None, True, True)
+            used = cls.used_today(user)
+            remaining = max(cls.DAILY_FREE_VIDEO_LIMIT - used, 0)
+            return DownloadQuota(cls.FREE_MAX_HEIGHT, remaining, False, False)
+        return DownloadQuota(cls.GUEST_MAX_HEIGHT, None, False, False)
+
+    @classmethod
+    def record_download(cls, user, site_key: str, height: int, quality: str) -> None:
+        DownloadRecord.objects.create(
+            user=user if user is not None and user.is_authenticated else None,
+            site_key=site_key,
+            height=height,
+            quality=quality,
+        )
+
+    @classmethod
+    def used_today(cls, user) -> int:
+        """Count today's video downloads for ``user`` in UTC (not local time)."""
+        today = timezone.now().astimezone(dt_timezone.utc).date()
+        start = datetime.combine(today, time.min, tzinfo=dt_timezone.utc)
+        return DownloadRecord.objects.filter(
+            user=user,
+            created_at__gte=start,
+            height__gt=0,
+        ).count()
 
 
 # ---------------------------------------------------------------------------

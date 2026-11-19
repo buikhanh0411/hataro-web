@@ -25,7 +25,7 @@ localhost:8081 → Nginx :80 ──┬── /static/ → /app/staticfiles/
 
 ### ffmpeg — điểm dễ bỏ sót nhất
 
-`yt-dlp` không merge/convert được nếu thiếu `ffmpeg`. Triệu chứng: chỉ tải được 360p/720p progressive, hoặc lỗi `You have requested merging of multiple formats but ffmpeg is not installed`.
+Trên YouTube, hầu hết các stream 1080p, 2K, 4K đều là **video-only** (`acodec == "none"`). `apps/downloader/streaming.py` dùng `ffmpeg -c copy` (`merge_response()`) để ghép trực tiếp URL video và URL audio thành fragmented MP4 / WebM ngay trên luồng stdout (`pipe:1`) mà không cần tạo file tạm trên đĩa. Nếu thiếu `ffmpeg` (`shutil.which("ffmpeg")` trả `None`), server sẽ fallback về plain proxy và file tải về ở 1080p+ sẽ không có tiếng.
 
 Thêm vào `deploy/hataro-web/django/Dockerfile`:
 
@@ -57,7 +57,7 @@ Copy `deploy/hataro-web/django.env.example` → `deploy/hataro-web/django.env` r
 | `CORS_ALLOW_ALL_ORIGINS` | không | `true` | Đặt `false` khi chỉ phục vụ 1 domain và khai báo `CORS_ALLOWED_ORIGINS`. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | không | trống | OAuth Google qua django-allauth. Để trống nếu chưa dùng social login. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | không | trống | OAuth GitHub. |
-| `SOCIAL_REDIRECT_URI` | không | `https://kaizan.io.vn/login/callback` | Phải khớp **chính xác** với redirect URI khai báo ở Google/GitHub console, nếu không OAuth trả `redirect_uri_mismatch`. |
+| `SOCIAL_REDIRECT_URI` | không | `http://localhost:5173/login/callback` (trong `settings.py`; `django.env.example` đặt `https://kaizan.io.vn/login/callback`) | Phải khớp **chính xác** với redirect URI khai báo ở Google/GitHub console, nếu không OAuth trả `redirect_uri_mismatch`. |
 
 Sinh secret key:
 

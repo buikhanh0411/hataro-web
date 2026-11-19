@@ -1,120 +1,104 @@
-# 🔧 Khuôn thêm Tool mới (Có subdomain)
+# 🔧 Khuôn thêm Tool mới (Pure Django SSR)
 
-Blueprint tái sử dụng. Sao chép, điền, xong.
+Tài liệu hướng dẫn thêm công cụ mới vào `hataro-web` theo kiến trúc **Pure Django SSR** hiện tại (không còn React SPA / `frontend/`).
 
-## 0. Tổng quan luồng
+Có **2 loại tool** trong hệ thống:
 
-```
-Tool record (Django admin, Sẵn data)  →  /api/tools/<slug>/  →  ToolCard + ToolDetail
-       │
-       └─ Frontend static fallback (src/data/tools.ts) — dùng khi DB offline / dev
-```
-
-URL tool = **subdomain** (vd `https://totp.hataro.site`) đặt trong:
-- `github_url` (Django admin) — hiển thị nút ngoài trong ToolDetailView.tsx:263
-- `url` (static fallback) — override khi API 404, src/views/ToolDetailView.tsx:58-60
+1. **Portfolio Tool** — hiển thị trong danh mục `/`, `/tools/`, `/tools/<slug>/` và `/api/tools/` (quản lý qua Django Admin hoặc `seed_tools.py`).
+2. **Downloader Site** — một công cụ tải media có SEO landing page riêng, hỗ trợ cả route-based (`/<site_key>/`, `/en/<site_key>/`, `/vi/<site_key>/`, `/vn/<site_key>/`) và subdomain (`<site_key>.kaizan.io.vn`).
 
 ---
 
-## 1. Backend — Django admin
+## Phần A — Thêm Portfolio Tool (qua Django Admin)
 
-Path: `/admin` → **Dự án / Sản phẩm** → Add.
+### 1. Luồng dữ liệu
 
-| Field | Giá trị | Ghi chú |
+```
+Record Tool (Django Admin hoặc seed_tools.py)
+  ├─ SSR: / (top 4), /tools/ (12/trang + lọc tag/search), /tools/<slug>/ (tabs)
+  ├─ SEO: /sitemap.xml tự động liệt kê /tools/<slug>/
+  └─ API: /api/tools/, /api/tools/<slug>/, /api/tools/tags/
+```
+
+### 2. Tạo trong Django Admin
+
+Truy cập `/admin/tools/tool/add/` (mục **Dự án / Sản phẩm**):
+
+| Field | Giá trị mẫu | Ghi chú |
 |---|---|---|
-| `title` | `My Tool` | Hiện trên card |
-| `tag` | `TOTP` / `UTIL` ... | Dùng để filter, phải **giống hệt** tag trong DB, đồng bộ static |
-| `status` | `LIVE` / `ACTIVE` / `RELEASE` / `BETA` | Nhãn trạng thái |
-| `status_type` | `success` / `warning` / `neutral` | Màu |
-| `is_paid` | uncheck | Free |
-| `short_description` | 1 câu, ≤ 100 ký tự | Hiện trên card line-clamp-2 |
-| `detailed_content` | Markdown/HTML chi tiết | Hiện trên detail |
-| `github_url` | `https://totp.hataro.site` | **Nút "source/external" → subdomain** |
-| `order` | số | Thứ tự hiển thị |
+| `title` | `TOTP Generator` | Tên hiển thị trên card và trang chi tiết |
+| `slug` | *(để trống)* | Tự sinh từ `title` trong `Tool.save()` (tự thêm `-1`, `-2` nếu trùng) |
+| `tag` | `TOTP` / `CORE` / `TOOL` / `UTIL` | Dùng cho bộ lọc `/tools/?tag=...` và `/api/tools/tags/` |
+| `status` | `LIVE` / `ACTIVE` / `RELEASE` / `BETA` | Nhãn trạng thái trên badge |
+| `status_type` | `success` / `warning` / `neutral` | Màu sắc của badge trạng thái |
+| `is_paid` | `False` (hoặc `True`) | Miễn phí hay trả phí |
+| `price` | `0` (hoặc số tiền VNĐ) | Khi `is_paid=True`, hiển thị `{price:,.0f} ₫` |
+| `short_description` | 1 câu mô tả ngắn | Hiển thị trên card ở `/` và `/tools/` |
+| `detailed_content` | Nội dung chi tiết | Hiển thị ở tab **Content** trong `/tools/<slug>/` |
+| `github_url` | `https://totp.kaizan.io.vn` | Link mở công cụ / mã nguồn bên ngoài trên trang chi tiết |
+| `order` | `10` | Thứ tự ưu tiên (số nhỏ xếp trước, sau đó tới `-created_at`) |
 
-Inline thêm (nếu cần):
-- **Hình ảnh** (ToolImage): `image_url`, `caption`
-- **Thông số** (ToolSpec): `spec_key` / `spec_value`
-- **Changelog** (ToolChangelog): `version` / `notes` / `release_date`
-
-`slug` tự sinh từ `title` (models.py:40-53, tự thêm `-1` khi trùng).
-
-> **Quan trọng**: API list serializer `ToolListSerializer` (serializers.py:37) **trả về `github_url` nhưng KHÔNG có field `url`**. Card mặc định click → `/tools/<slug>/` (detail), không nhảy subdomain trực tiếp. Subdomain mở từ nút external trong detail. Nếu muốn card nhảy thẳng subdomain — thêm field `url` hoặc đổi logic ToolCard.tsx:15-21.
+Các bảng inline tùy chọn ngay trong trang Admin của Tool:
+- **Hình ảnh (`ToolImage`)**: `image_url`, `caption`, `order` (hiển thị ở tab `gallery`)
+- **Thông số (`ToolSpec`)**: `spec_key`, `spec_value`, `order` (hiển thị ở tab `specs`)
+- **Changelog (`ToolChangelog`)**: `version`, `notes`, `release_date` (hiển thị ở tab `changelog`)
 
 ---
 
-## 2. Frontend — static fallback (bắt buộc nếu dev offline)
+## Phần B — Thêm một Downloader Site mới (kiểu `y2mate`, `snaptik`, `snapsound`)
 
-Thêm vào `frontend/src/data/tools.ts`:
+Nhờ kiến trúc SOLID / Open-Closed trong `apps/downloader/`, các tầng `MultiSiteHostMiddleware`, `urls.py`, `views.py` và `templates/downloader/site.html` đều đọc động từ `SITE_KEYS`. Bạn **không cần sửa** `middleware.py`, `urls.py`, hay `site.html`.
 
-```ts
-{
-  id: 'my-tool',              // dùng làm slug fallback
-  name: 'My Tool',
-  tag: 'TOTP',
-  status: 'LIVE',
-  statusType: 'success',
-  description: 'Mô tả ngắn.',
-  tech: 'Python / API',
-  linkText: 'explore ↗',
-  url: 'https://totp.hataro.site',   // ← subdomain
-},
+### 1. Khai báo SEO & Copy song ngữ (`backend/apps/downloader/seo_catalog.py`)
+
+1. Thêm key mới (ví dụ `"insta"`) vào tuple `SITE_KEYS`:
+   ```python
+   SITE_KEYS = ("y2mate", "snaptik", "snapsound", "insta")
+   ```
+2. Thêm entry `"insta": {"en": {...}, "vi": {...}}` vào `SEO_CATALOG` với đủ 24 key chuẩn (`key`, `brand`, `badge`, `platform_name`, `accent_color`, `subdomain`, `title`, `meta_description`, `keywords`, `h1`, `subtitle`, `placeholder`, `cta_button`, `supported_hint`, `features_title`, `features`, `steps_title`, `steps`, `faq_title`, `faqs`, `seo_article_title`, `seo_article_body`, và tùy chọn `playlist`).
+
+### 2. Khai báo Domain Allowlist (`backend/apps/downloader/services.py`)
+
+Thêm domain vào `PLATFORM_DOMAINS` và nhãn hiển thị vào `PLATFORM_LABELS`:
+
+```python
+PLATFORM_DOMAINS: dict[str, tuple[str, ...]] = {
+    ...,
+    "insta": (
+        "instagram.com",
+        "www.instagram.com",
+    ),
+}
+
+PLATFORM_LABELS: dict[str, str] = {
+    ...,
+    "insta": "Instagram (instagram.com)",
+}
 ```
 
-Cập nhật `TAG` trùng & `statusType` trùng → siêu filter và màu giữ đồng bộ.
+*(Tùy chọn)* Nếu nền tảng có quy tắc nhận diện playlist hoặc watermark riêng, bổ sung nhánh tương ứng vào `URLValidator.is_playlist_url()` và `FormatClassifier._classify_one()`.
+
+### 3. Thêm link vào menu điều hướng & `robots.txt`
+
+- Mở `backend/templates/downloader/site.html` và `backend/templates/base.html` để thêm link `/<site_key>/` vào dropdown **Tools** nếu muốn hiển thị trên thanh điều hướng.
+- Mở `backend/apps/tools/web_views.py` (`robots_txt_view`) để thêm dòng `Sitemap: https://<site_key>.kaizan.io.vn/sitemap.xml`.
+
+### 4. Cấu hình DNS & Cloudflare Tunnel (khi lên production)
+
+1. Thêm ingress rule trong `~/.cloudflared/config.yml`:
+   ```yaml
+   - hostname: <site_key>.kaizan.io.vn
+     service: http://localhost:8081
+   ```
+2. Tạo DNS record:
+   ```bash
+   cloudflared tunnel route dns <tunnel-id> <site_key>.kaizan.io.vn
+   ```
 
 ---
 
-## 3. Frontend — routing + label
+## ✅ Checklist kiểm tra
 
-- Route detail `/tools/:slug` đã generic → không cần sửa (AllToolsView / ToolDetailView tự đọc API).
-- Kiểm tra `toTitleCase(tag)` hiển thị ổn.
-
----
-
-## 4. Deploy — nginx subdomain
-
-Chưa setup subdomain thì thêm route upstream trong `deploy/hataro-web/nginx/default.conf`.
-
----
-
-## ✅ Checklist trước khi shippable
-
-- [ ] Record trong Django admin (`/api/tools/<slug>/` trả 200)
-- [ ] `github_url` = subdomain
-- [ ] Static `tools.ts` fallback đẩy đủ (dev-offline)
-- [ ] `tag` đồng bộ admin ↔ frontend (filter không tách lẻ)
-- [ ] Subdomain DNS + nginx proxy hoạt động
-- [ ] `bun run build` + `python manage.py test` pass
-
----
-
-## 🧪 Ví dụ áp dụng — Tool: TOTP di
-
-```
-title: TOTP di
-slug:  totp-di           (tự sinh, nếu trùng → totp-di-1)
-tag:   TOTP
-status: LIVE            status_type: success
-short_description: Trình tạo & xác minh mã OTP hai lớp thời gian thực.
-github_url: https://totp.hataro.site
-order: 90
-```
-
-Static `tools.ts`:
-
-```ts
-{
-  id: 'totp-di',
-  name: 'TOTP di',
-  tag: 'TOTP',
-  status: 'LIVE',
-  statusType: 'success',
-  description: 'Trình tạo mật khẩu OTP hai lớp thời gian thực chuẩn RFC 6238.',
-  tech: 'Python / Crypto',
-  linkText: 'explore ↗',
-  url: 'https://totp.hataro.site',
-},
-```
-
-Nếu muốn OTP ngay lập tức cần field `url` qua API: sửa `ToolListSerializer` thêm `url = serializers.CharField(source="github_url", read_only=True)`.
+- [ ] `python manage.py test` chạy xanh 100% (thêm test cho `site_key` mới trong `backend/apps/downloader/tests.py`, hoặc cập nhật test đếm `SITE_KEYS`)
+- [ ] Truy cập `/<site_key>/`, `/en/<site_key>/`, `/vi/<site_key>/`, `/vn/<site_key>/` đều trả 200 và chuyển đổi ngôn ngữ EN/VN mượt mà
+- [ ] Truy cập `/<site_key>/sitemap.xml` trả XML gồm cặp URL `/en/` và `/vi/`

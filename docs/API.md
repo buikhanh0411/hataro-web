@@ -61,7 +61,8 @@ curl -s -i "http://127.0.0.1:8000/theme/toggle/?next=/tools/"
 | GET | `/<site_key>/` | `/` | `url` (tuỳ chọn) | 200 HTML (mặc định EN, có nút toggle EN/VN client-side). `url` sai/không extract được → **vẫn 200**, lỗi hiện trong `.error-msg` |
 | GET | `/en/<site_key>/` | `/en/` | `url` | 200 HTML bản EN (route rõ ràng cho SEO + toggle EN/VN) |
 | GET | `/vi/<site_key>/` | `/vi/` | `url` | 200 HTML bản VI (route rõ ràng cho SEO + toggle EN/VN) |
-| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB hoặc ffmpeg merge) và header `Content-Disposition`; xem bảng lỗi bên dưới |
+| GET | `/vn/<site_key>/` | `/vn/` | `url` | 200 HTML bản VI (alias cho `/vi/...`) |
+| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB hoặc `ffmpeg -c copy` merge) và header `Content-Disposition`; xem bảng lỗi bên dưới |
 | GET | `/<site_key>/sitemap.xml` | `/sitemap.xml` | — | `application/xml`, đúng 2 `<url>` (`/en/...` + `/vi/...`) |
 | GET | `/pricing/` | — | — | 200 HTML trang bảng giá VIP (2 tab USD/VNĐ song ngữ EN/VI) |
 
@@ -83,7 +84,8 @@ Ví dụ subdomain: `GET https://snaptik.kaizan.io.vn/download/?url=...` đượ
 | Upstream lỗi (timeout, non-2xx, DNS/reset) | **400** | plain text `Could not fetch the media file...` — **không** ghi `DownloadRecord`, không 500 |
 | Chất lượng bị khoá: `format_id` vượt cap, hoặc media chỉ có bản trên cap | **403** | **trang site** (`text/html`) + `quota_notice` (`Sign in to download up to 1080p.` cho khách / `This quality requires VIP.` cho user đã đăng nhập) |
 | Hết lượt video trong ngày | **429** | **trang site** (`text/html`) + `quota_notice` `Daily limit reached. Your 5 downloads reset at 00:00 UTC.` |
-| Thành công | **200** | stream file; `Content-Disposition: attachment; filename="..."` (+ `filename*=UTF-8''...` khi tên có ký tự non-ASCII), `Content-Type` copy từ CDN |
+| Thành công (Plain proxy) | **200** | stream file trực tiếp từ CDN; `Content-Disposition: attachment; filename="..."` (+ `filename*=UTF-8''...` khi tên có ký tự non-ASCII), `Content-Type` và `Content-Length` copy từ CDN |
+| Thành công (`ffmpeg` merge) | **200** | khi format được chọn là video-only (`has_audio=False`, vd YouTube 1080p/2K/4K) và server có `ffmpeg`: tự ghép với stream audio tương thích qua `ffmpeg -c copy` (fragmented MP4 / WebM qua `pipe:1`); có `Content-Disposition` và `Content-Type` (`video/mp4` hoặc `video/webm`), không có `Content-Length` |
 
 > Thứ tự kiểm tra: **429 trước 403**. Một user free đã hết lượt mà xin 4K sẽ nhận **429**, không phải 403 — quota cạn là lý do từ chối đầu tiên.
 

@@ -10,7 +10,7 @@ The site runs on `kaizan.io.vn` and serves three dedicated downloader properties
 | **SnapTik** | `snaptik.kaizan.io.vn` | TikTok video without watermark, TikTok audio |
 | **SnapSound** | `snapsound.kaizan.io.vn` | SoundCloud tracks and sets → MP3 |
 
-Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), with explicit `/en/<site_key>/` and `/vi/<site_key>/` routes for SEO plus an instant client-side EN/VN toggle on every page.
+Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), with explicit `/en/<site_key>/` and `/vi/<site_key>/` (plus `/vn/<site_key>/` alias) routes for SEO and an instant client-side EN/VN toggle on every page.
 
 > This repo used to ship a React SPA in `frontend/`. That is gone. Everything is Django templates now — Google gets complete HTML on the first byte, with no JS required to render content.
 
@@ -21,11 +21,11 @@ Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, 
 - **Portfolio** — home page, tool catalogue, tool detail pages with specs / changelogs / comments, about page, light–dark theme toggle.
 - **Three SEO downloader sites** — per-site `<title>`, meta description, keywords, canonical, `hreflang` (en / vi / x-default), OpenGraph, and JSON-LD (`WebApplication` + `HowTo` + `FAQPage`).
 - **Multi-site routing** — one Django app serves all four properties. A middleware maps the `Host` subdomain to the right site and rewrites the path.
-- **yt-dlp extraction engine** — lists real available formats (video resolution, audio bitrate, file size), then streams the chosen stream through the server on download (not a redirect) with a real filename in `Content-Disposition`.
-- **Quality tiers** — guests get 720p unlimited, signed-in free users 1080p with 5 video downloads per UTC day, VIP 4K unlimited. Audio is never capped and never counted. The gate is enforced server-side, so asking the endpoint for a locked `format_id` is a 403.
+- **yt-dlp extraction & ffmpeg stream merger** — lists real available direct HTTP(S) formats (filtering out HLS/DASH manifests), then streams the chosen file through the server on download (not a redirect) with an RFC 6266 `Content-Disposition` filename. Video-only formats (e.g. YouTube 1080p/2K/4K) are automatically paired with the best compatible audio and muxed on the fly via `ffmpeg -c copy` (fragmented MP4 / WebM over stdout, no temp files).
+- **Quality tiers & VIP pricing** — guests get 720p unlimited, signed-in free users 1080p with 5 video downloads per UTC day, VIP 4K unlimited. Audio is never capped and never counted. The gate is enforced server-side, so asking the endpoint for a locked `format_id` returns a 403 page. Dedicated `/pricing/` page with USD (`$1`/`$2`/`$2.50`) and VNĐ (`25.000đ`/`50.000đ`/`60.000đ`) tabs.
 - **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. Track links carry no `format_id`, so the server degrades them to the highest quality the tier allows.
 - **Accounts** — server-rendered login / register / logout on Django sessions, plus a DRF + JWT API under `/api/`.
-- **Bilingual** — Explicit `/en/` and `/vi/` routes for search engines, plus instant client-side EN/VN switching (saved per tool in `localStorage`).
+- **Bilingual (EN/VI)** — Explicit `/en/` and `/vi/` (plus `/vn/`) routes for search engines, plus instant client-side EN/VN switching (saved per tool in `localStorage`) covering all page copy, download progress modal, and toast notifications.
 
 ---
 
@@ -66,9 +66,9 @@ cd backend
 Then open:
 
 - http://localhost:8000/ — portfolio
-- http://localhost:8000/y2mate/ — YouTube downloader (or `/en/y2mate/`, `/vi/y2mate/`)
-- http://localhost:8000/snaptik/ — TikTok downloader (or `/en/snaptik/`, `/vi/snaptik/`)
-- http://localhost:8000/snapsound/ — SoundCloud downloader (or `/en/snapsound/`, `/vi/snapsound/`)
+- http://localhost:8000/y2mate/ — YouTube downloader (or `/en/y2mate/`, `/vi/y2mate/`, `/vn/y2mate/`)
+- http://localhost:8000/snaptik/ — TikTok downloader (or `/en/snaptik/`, `/vi/snaptik/`, `/vn/snaptik/`)
+- http://localhost:8000/snapsound/ — SoundCloud downloader (or `/en/snapsound/`, `/vi/snapsound/`, `/vn/snapsound/`)
 - http://localhost:8000/pricing/ — VIP pricing (USD & VND tabs)
 - http://localhost:8000/admin/ — admin
 
@@ -94,7 +94,9 @@ backend/
   templates/
     base.html              shared layout
     portfolio/             home, tools list, tool detail, about
-    downloader/site.html   the downloader page (all three sites)
+    downloader/
+      site.html            the downloader page (all three sites, bilingual EN/VI)
+      pricing.html         VIP pricing page (USD & VND tabs, bilingual EN/VI)
     accounts/              login, register
   static/                  source CSS/JS/SVG — collectstatic copies to staticfiles/
 deploy/hataro-web/         Dockerfiles, nginx config, run.sh

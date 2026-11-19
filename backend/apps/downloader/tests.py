@@ -2,7 +2,9 @@ from datetime import datetime, time, timedelta
 from datetime import timezone as dt_timezone
 from html import escape as html_escape
 from unittest.mock import MagicMock, patch
+from urllib.parse import quote
 
+import requests
 from django.contrib.auth.models import AnonymousUser, User
 from django.test import RequestFactory, TestCase
 from django.utils import timezone
@@ -19,6 +21,7 @@ from apps.downloader.services import (
     DownloadQuota,
     DownloaderError,
     QualityGate,
+    QualityLockedError,
     QuotaService,
     YtDlpService,
 )
@@ -195,6 +198,43 @@ class QuotaServiceTests(TestCase):
         request.user = user
 
         self.assertEqual(QuotaService.for_request(request).remaining, 0)
+
+    def test_recording_a_one_time_vip_video_download_spends_the_pass(self):
+        user = User.objects.create_user(username="onetime", password="password123")
+        vip = VipSubscription.objects.create(user=user, plan=VipPlan.ONE_TIME)
+
+        QuotaService.record_download(user, "y2mate", 1080, "1080p Full HD")
+
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 1)
+        self.assertFalse(vip.is_vip_active)
+
+    def test_recording_a_one_time_vip_audio_download_does_not_spend_the_pass(self):
+        user = User.objects.create_user(username="onetime_audio", password="password123")
+        vip = VipSubscription.objects.create(user=user, plan=VipPlan.ONE_TIME)
+
+        QuotaService.record_download(user, "snapsound", 0, "128kbps")
+
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 0)
+        self.assertTrue(vip.is_vip_active)
+
+    def test_recording_a_monthly_vip_download_never_spends_anything(self):
+        user = User.objects.create_user(username="monthly", password="password123")
+        vip = VipSubscription.objects.create(
+            user=user, plan=VipPlan.MONTHLY, expires_at=timezone.now() + timedelta(days=30)
+        )
+
+        QuotaService.record_download(user, "y2mate", 2160, "4K UHD")
+
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 0)
+        self.assertTrue(vip.is_vip_active)
+
+    def test_recording_a_guest_download_touches_no_subscription(self):
+        QuotaService.record_download(AnonymousUser(), "y2mate", 720, "720p HD")
+
+        self.assertEqual(DownloadRecord.objects.get().user, None)
 
 
 class QualityGateTests(TestCase):
@@ -473,6 +513,69 @@ class ResolveDownloadStreamTests(TestCase):
         self.assertEqual(result["height"], 1080)
         self.assertEqual(result["stream_url"], "https://cdn.example.com/v1080.mp4")
 
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_reports_whether_the_chosen_format_is_video(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        video = YtDlpService.resolve_download_stream(
+            "https://www.youtube.com/watch?v=abc", "y2mate", "137"
+        )
+
+        self.assertTrue(video["is_video"])
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_audio_only_media_is_not_video_and_survives_the_cap(self, mock_extract):
+        media = self._media()
+        media["video_formats"] = []
+        media["audio_formats"] = [
+            {"format_id": "hls_mp3_128", "ext": "MP3", "quality": "128kbps",
+             "bitrate": 128, "filesize_display": "3 MB",
+             "url": "https://cdn.example.com/a128.mp3"},
+        ]
+        mock_extract.return_value = media
+
+        result = YtDlpService.resolve_download_stream(
+            "https://soundcloud.com/artist/track", "snapsound", "", max_height=720
+        )
+
+        self.assertIs(result["is_video"], False)
+        self.assertEqual(result["height"], 0)
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_cap_fails_closed_when_only_oversized_video_exists(self, mock_extract):
+        """R9: no silent fallback to a >cap stream — a guest gets 4K-only media refused."""
+        media = self._media()
+        media["video_formats"] = [
+            {"format_id": "271", "ext": "MP4", "quality": "2K QHD", "height": 1440,
+             "has_audio": True, "no_watermark": False, "filesize_display": "200 MB",
+             "url": "https://cdn.example.com/v1440.mp4"},
+            {"format_id": "313", "ext": "MP4", "quality": "4K UHD", "height": 2160,
+             "has_audio": True, "no_watermark": False, "filesize_display": "1 GB",
+             "url": "https://cdn.example.com/v2160.mp4"},
+        ]
+        mock_extract.return_value = media
+
+        with self.assertRaises(QualityLockedError):
+            YtDlpService.resolve_download_stream(
+                "https://www.youtube.com/watch?v=abc", "y2mate", "", max_height=720
+            )
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_video_without_a_height_is_not_treated_as_audio(self, mock_extract):
+        """A height-less video is unknown, not 0p — it must not slip under the cap."""
+        media = self._media()
+        media["video_formats"] = [
+            {"format_id": "default", "ext": "MP4", "quality": "HD MP4",
+             "has_audio": True, "no_watermark": False, "filesize_display": "Auto",
+             "url": "https://cdn.example.com/unknown.mp4"},
+        ]
+        mock_extract.return_value = media
+
+        with self.assertRaises(QualityLockedError):
+            YtDlpService.resolve_download_stream(
+                "https://www.youtube.com/watch?v=abc", "y2mate", "", max_height=720
+            )
+
 
 class StreamingTransportTests(TestCase):
     """The transport owns upstream fetch + relay; it must never leak a socket."""
@@ -489,13 +592,21 @@ class StreamingTransportTests(TestCase):
         upstream.close.assert_called_once()
 
     @patch("apps.downloader.streaming.requests.get")
-    def test_redirect_status_is_not_treated_as_success(self, mock_get):
-        upstream = MagicMock()
-        upstream.status_code = 302
-        mock_get.return_value = upstream
+    def test_requests_exception_becomes_a_downloader_error(self, mock_get):
+        """A CDN timeout must be a 400, not an uncaught 500."""
+        mock_get.side_effect = requests.ConnectionError("connection reset")
 
         with self.assertRaises(DownloaderError):
             streaming.upstream_body("https://cdn.example.com/v.mp4")
+
+    @patch("apps.downloader.streaming.requests.get")
+    def test_timeout_is_reported_as_a_downloader_error(self, mock_get):
+        mock_get.side_effect = requests.Timeout("read timed out")
+
+        with self.assertRaises(DownloaderError) as caught:
+            streaming.upstream_body("https://cdn.example.com/v.mp4")
+
+        self.assertIn("try again", str(caught.exception))
 
     def test_attachment_response_passes_headers_and_skips_empty_chunks(self):
         upstream = MagicMock()
@@ -519,14 +630,58 @@ class StreamingTransportTests(TestCase):
         self.assertNotIn("Content-Length", resp)
         self.assertEqual(resp["Content-Type"], "application/octet-stream")
 
+    def test_ascii_filename_uses_a_plain_quoted_filename(self):
+        upstream = MagicMock()
+        upstream.headers = {}
+        upstream.iter_content.return_value = iter([])
+
+        header = streaming.attachment_response(upstream, "Awesome_Synthwave_Mix.mp4")[
+            "Content-Disposition"
+        ]
+
+        self.assertIn('filename="Awesome_Synthwave_Mix.mp4"', header)
+        header.encode("latin-1")  # must never RFC-2047-encode
+
+    def test_unicode_filename_is_ascii_fallback_plus_rfc5987(self):
+        """Django RFC-2047-encodes a non-latin-1 header, which browsers ignore."""
+        upstream = MagicMock()
+        upstream.headers = {}
+        upstream.iter_content.return_value = iter([])
+
+        header = streaming.attachment_response(upstream, "Tiếng Việt mới.mp4")[
+            "Content-Disposition"
+        ]
+
+        # The regression: this raised UnicodeEncodeError before the fix.
+        header.encode("latin-1")
+        self.assertIn('filename="Ti_ng Vi_t m_i.mp4"', header)
+        self.assertIn(
+            "filename*=UTF-8''" + quote("Tiếng Việt mới.mp4", safe=""), header
+        )
+
+    def test_fully_non_ascii_filename_does_not_become_a_hidden_file(self):
+        """'日本語.mp4' must fall back to 'download.mp4', not the extension alone."""
+        upstream = MagicMock()
+        upstream.headers = {}
+        upstream.iter_content.return_value = iter([])
+
+        header = streaming.attachment_response(upstream, "日本語.mp4")[
+            "Content-Disposition"
+        ]
+
+        self.assertIn('filename="download.mp4"', header)
+        self.assertNotIn('filename=".mp4"', header)
+        header.encode("latin-1")
+
 
 class DownloadEndpointGateTests(TestCase):
     URL = "https://www.youtube.com/watch?v=abc123xyz"
 
-    def _resolved(self, height=1080, quality="1080p Full HD", url="https://cdn.example.com/v.mp4"):
-        return {"stream_url": url, "filename": "Awesome_Synthwave_Mix.mp4",
+    def _resolved(self, height=1080, quality="1080p Full HD", url="https://cdn.example.com/v.mp4",
+                  is_video=True, filename="Awesome_Synthwave_Mix.mp4"):
+        return {"stream_url": url, "filename": filename,
                 "ext": "mp4", "title": "Awesome Synthwave Mix",
-                "height": height, "quality": quality}
+                "height": height, "quality": quality, "is_video": is_video}
 
     def _open_ok(self):
         """Patch requests.get so upstream returns 200 with a 4-byte body.
@@ -610,12 +765,171 @@ class DownloadEndpointGateTests(TestCase):
         self.client.force_login(user)
         for _ in range(5):
             DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
-        mock_resolve.return_value = self._resolved(height=0, quality="128kbps", url="https://cdn.example.com/a.m4a")
+        mock_resolve.return_value = self._resolved(
+            height=0, quality="128kbps", url="https://cdn.example.com/a.m4a", is_video=False
+        )
 
         with self._open_ok():
             resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "140"})
 
         self.assertEqual(resp.status_code, 200)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_audio_only_media_streams_for_a_guest_without_format_id(self, mock_resolve):
+        """SoundCloud tracks have no video formats at all — the cap must not refuse them."""
+        mock_resolve.return_value = self._resolved(
+            height=0, quality="128kbps", url="https://cdn.example.com/a.mp3",
+            is_video=False, filename="Some_Track.mp3",
+        )
+
+        with self._open_ok():
+            resp = self.client.get("/snapsound/download/", {"url": "https://soundcloud.com/artist/track"})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(DownloadRecord.objects.count(), 1)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_unknown_height_video_is_refused_at_guest_tier(self, mock_resolve):
+        """A video with no height is unknown quality, not 0p — fail closed (R9)."""
+        mock_resolve.return_value = self._resolved(
+            height=0, quality="HD MP4", is_video=True
+        )
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL})
+
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(DownloadRecord.objects.count(), 0)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_exhausted_quota_blocks_a_height_less_video(self, mock_resolve):
+        """Quota counting stays on height > 0, but an unknown-height video is still a video."""
+        user = User.objects.create_user(username="free9", password="password123")
+        self.client.force_login(user)
+        for _ in range(5):
+            DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
+        mock_resolve.return_value = self._resolved(height=0, quality="HD MP4", is_video=True)
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "default"})
+
+        self.assertEqual(resp.status_code, 429)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_oversized_media_without_a_format_id_is_a_403_not_a_best_effort(self, mock_resolve):
+        """R9: the degradation call fails closed — refuse, don't leak a >cap stream."""
+        mock_resolve.side_effect = [
+            self._resolved(height=2160, quality="4K UHD"),
+            QualityLockedError("This quality requires VIP."),
+        ]
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL})
+
+        self.assertEqual(resp.status_code, 403)
+        self.assertEqual(DownloadRecord.objects.count(), 0)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_degradation_picks_and_records_the_allowed_height_end_to_end(self, mock_extract):
+        """Real selection: 2160 + 1080 offered, guest gets 1080 and the row says 1080."""
+        mock_extract.return_value = {
+            "title": "Awesome Synthwave Mix",
+            "uploader": "Hataro Music",
+            "duration": 210,
+            "duration_display": "03:30",
+            "thumbnail": "",
+            "id": "abc",
+            "webpage_url": self.URL,
+            "video_formats": [
+                {"format_id": "313", "ext": "MP4", "quality": "4K UHD", "height": 2160,
+                 "has_audio": True, "no_watermark": False, "filesize_display": "1 GB",
+                 "url": "https://cdn.example.com/v2160.mp4"},
+                {"format_id": "137", "ext": "MP4", "quality": "1080p Full HD", "height": 1080,
+                 "has_audio": True, "no_watermark": False, "filesize_display": "80 MB",
+                 "url": "https://cdn.example.com/v1080.mp4"},
+                {"format_id": "22", "ext": "MP4", "quality": "720p HD", "height": 720,
+                 "has_audio": True, "no_watermark": False, "filesize_display": "24 MB",
+                 "url": "https://cdn.example.com/v720.mp4"},
+            ],
+            "audio_formats": [],
+        }
+
+        with self._open_ok() as mock_get:
+            resp = self.client.get("/y2mate/download/", {"url": self.URL})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mock_get.call_args.args[0], "https://cdn.example.com/v720.mp4")
+        self.assertEqual(DownloadRecord.objects.get().height, 720)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_monthly_vip_streams_4k_and_records_its_height(self, mock_resolve):
+        user = User.objects.create_user(username="vip4k", password="password123")
+        VipSubscription.objects.create(
+            user=user, plan=VipPlan.MONTHLY, expires_at=timezone.now() + timedelta(days=30)
+        )
+        self.client.force_login(user)
+        mock_resolve.return_value = self._resolved(height=2160, quality="4K UHD")
+
+        with self._open_ok():
+            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(DownloadRecord.objects.get().height, 2160)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_guest_downloads_are_unlimited(self, mock_resolve):
+        mock_resolve.return_value = self._resolved(height=720, quality="720p HD")
+
+        for _ in range(3):
+            with self._open_ok():
+                resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "22"})
+            self.assertEqual(resp.status_code, 200)
+
+        self.assertEqual(DownloadRecord.objects.count(), 3)
+        self.assertFalse(DownloadRecord.objects.filter(user__isnull=False).exists())
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_one_time_vip_download_spends_the_pass_then_falls_back_to_free(self, mock_resolve):
+        """R10: the pass is spent by a download, never by viewing the page."""
+        user = User.objects.create_user(username="onetime_dl", password="password123")
+        vip = VipSubscription.objects.create(user=user, plan=VipPlan.ONE_TIME)
+        self.client.force_login(user)
+        mock_resolve.return_value = self._resolved(height=1080, quality="1080p Full HD")
+
+        # Rendering the page must not spend anything.
+        self.client.get("/y2mate/")
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 0)
+        self.assertTrue(vip.is_vip_active)
+
+        with self._open_ok():
+            first = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
+
+        self.assertEqual(first.status_code, 200)
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 1)
+        self.assertFalse(vip.is_vip_active)
+
+        # The spent pass now behaves like the free tier: 1080 cap, 4 downloads left.
+        self.assertEqual(QuotaService.used_today(user), 1)
+        request = RequestFactory().get("/")
+        request.user = user
+        quota = QuotaService.for_request(request)
+        self.assertEqual(quota.max_height, QuotaService.FREE_MAX_HEIGHT)
+        self.assertEqual(quota.remaining, 4)
+
+        with self._open_ok():
+            second = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
+
+        self.assertEqual(second.status_code, 200)
+        self.assertEqual(QuotaService.used_today(user), 2)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_client_error_while_fetching_upstream_is_400(self, mock_resolve):
+        mock_resolve.return_value = self._resolved(height=720, quality="720p HD")
+
+        with patch("apps.downloader.streaming.requests.get", side_effect=requests.ConnectionError("boom")):
+            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "22"})
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(DownloadRecord.objects.count(), 0)
 
     @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
     def test_playlist_track_without_format_id_degrades_to_the_allowed_height(self, mock_resolve):
@@ -740,6 +1054,7 @@ class DownloaderViewAndMultiSiteTests(TestCase):
             "title": "Awesome Synthwave Mix",
             "height": 720,
             "quality": "720p HD",
+            "is_video": True,
         }
         upstream = MagicMock()
         upstream.status_code = 200

@@ -5,7 +5,9 @@ from django.db import models
 class DownloadRecord(models.Model):
     """One row per download — the source of truth for daily download quotas.
 
-    ``user`` is nullable so guest downloads can be counted per IP elsewhere.
+    ``user`` is nullable because guests are recorded too (for analytics); guests
+    are not tracked by IP and have no daily limit. Only rows with ``height > 0``
+    count against an authenticated user's allowance.
     """
 
     user = models.ForeignKey(

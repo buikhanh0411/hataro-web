@@ -4,6 +4,9 @@ Owns every HTTP concern of the download endpoint (upstream request, chunking,
 response headers). ``views`` only orchestrates: it decides *whether* to stream,
 this module knows *how*.
 """
+import re
+from urllib.parse import quote
+
 import requests
 from django.http import StreamingHttpResponse
 
@@ -16,16 +19,29 @@ TIMEOUT = (10, 60)
 
 USER_AGENT = "Mozilla/5.0"
 
+#: Everything outside printable ASCII is unsafe inside a quoted HTTP header,
+#: and ``"``/``\`` would need escaping Django does not do for us.
+_UNSAFE_FILENAME = re.compile(r'[^ -!#-\[\]-~]')
+
 
 def upstream_body(stream_url: str, referer: str = ""):
     """Open ``stream_url`` for streaming, or raise ``DownloaderError``.
 
-    A non-2xx upstream is closed before the error escapes so no socket leaks on
-    the failure path. The status is checked directly rather than via
-    ``response.ok`` because ``ok`` accepts 3xx and is truthy on any mock.
+    Both the non-2xx response and every transport-level failure (timeout, DNS,
+    reset, redirect loop, bad URL) become a ``DownloaderError`` so the view can
+    answer 400. A CDN timeout must never surface as a 500. The response is
+    closed before an error escapes so no socket leaks on the failure path.
     """
     headers = {"User-Agent": USER_AGENT, **({"Referer": referer} if referer else {})}
-    response = requests.get(stream_url, headers=headers, stream=True, timeout=TIMEOUT)
+    try:
+        response = requests.get(
+            stream_url, headers=headers, stream=True, timeout=TIMEOUT
+        )
+    except requests.RequestException as exc:
+        raise DownloaderError(
+            "Could not fetch the media file. Please try again."
+        ) from exc
+
     if not 200 <= response.status_code < 300:
         response.close()
         raise DownloaderError(
@@ -35,7 +51,7 @@ def upstream_body(stream_url: str, referer: str = ""):
 
 
 def attachment_response(response, filename: str) -> StreamingHttpResponse:
-    """Relay ``response`` as a download with the sanitised ``filename``.
+    """Relay ``response`` as a download, naming it per RFC 6266.
 
     The upstream is closed when the chunk iterator ends, which also covers a
     client that disconnects mid-stream — Django closes the generator then.
@@ -44,11 +60,47 @@ def attachment_response(response, filename: str) -> StreamingHttpResponse:
         _chunks(response),
         content_type=response.headers.get("Content-Type", "application/octet-stream"),
     )
-    stream["Content-Disposition"] = f'attachment; filename="{filename}"'
+    stream["Content-Disposition"] = content_disposition(filename)
     content_length = response.headers.get("Content-Length")
     if content_length:
         stream["Content-Length"] = content_length
     return stream
+
+
+def content_disposition(filename: str) -> str:
+    """Build an ``attachment`` header browsers can actually use for any name.
+
+    A Vietnamese or Japanese title is not latin-1, and Django would then
+    RFC-2047-encode the whole header — which browsers do not decode in
+    ``Content-Disposition``, leaving the file inline with a garbage name. So:
+
+    * ``filename=`` carries a pure-ASCII fallback (non-ASCII replaced, runs of
+      underscores collapsed) for old clients, and
+    * ``filename*=UTF-8''`` carries the real name percent-encoded for every
+      browser from the last decade (RFC 5987).
+    """
+    fallback = _ascii_fallback(filename)
+    header = f'attachment; filename="{fallback}"'
+    if fallback != filename:
+        header += f"; filename*=UTF-8''{quote(filename, safe='')}"
+    return header
+
+
+def _ascii_fallback(filename: str) -> str:
+    """Replace non-ASCII with ``_``, collapse repeats, never return empty.
+
+    Only the stem is sanitised and the extension is preserved, so an all-non-ASCII
+    title becomes ``download.mp4`` rather than ``.mp4`` (a hidden file).
+    """
+    stem, sep, ext = filename.rpartition(".")
+    if not sep:
+        stem, ext = filename, ""
+
+    cleaned = re.sub(r"_{2,}", "_", _UNSAFE_FILENAME.sub("_", stem)).strip("_ -")
+    ext = _UNSAFE_FILENAME.sub("_", ext).strip("_ ")
+    if not cleaned:
+        cleaned = "download"
+    return f"{cleaned}.{ext}" if ext else cleaned
 
 
 def _chunks(response):

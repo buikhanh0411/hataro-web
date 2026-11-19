@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 import yt_dlp
 from django.utils import timezone
 
+from apps.accounts.models import VipPlan
 from apps.downloader.models import DownloadRecord
 
 
@@ -32,6 +33,14 @@ from apps.downloader.models import DownloadRecord
 
 class DownloaderError(Exception):
     """Raised when URL validation or media extraction fails."""
+
+
+class QualityLockedError(DownloaderError):
+    """The only streams a URL offers are above the requester's quality cap.
+
+    A subclass so existing ``except DownloaderError`` handlers stay correct, but
+    specific enough for the download view to answer 403 instead of 400.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -74,12 +83,25 @@ class QuotaService:
 
     @classmethod
     def record_download(cls, user, site_key: str, height: int, quality: str) -> None:
+        """Write the analytics row, then spend a one-time VIP pass for a video.
+
+        A one-time pass unlocks *one video download*, not a viewing session, so
+        consumption belongs here rather than in the page view. Audio
+        (``height == 0``) never spends it — matching how audio never counts
+        against the daily allowance.
+        """
         DownloadRecord.objects.create(
             user=user if user is not None and user.is_authenticated else None,
             site_key=site_key,
             height=height,
             quality=quality,
         )
+
+        if height <= 0 or user is None or not user.is_authenticated:
+            return
+        vip = getattr(user, "vip", None)
+        if vip is not None and vip.plan == VipPlan.ONE_TIME and vip.is_vip_active:
+            vip.consume_one_time()
 
     @classmethod
     def used_today(cls, user) -> int:
@@ -441,15 +463,21 @@ class YtDlpService:
         An empty ``format_id`` (playlist track links) means "best available". A
         non-empty id that matches nothing is an error — never a silent fallback,
         or a requester could ask for a locked format and receive another one.
-        ``height`` is 0 for audio so audio never consumes the video quota.
+        ``height`` is 0 for audio so audio never consumes the video quota;
+        ``is_video`` says whether the chosen format really is a video, because a
+        video with an unknown height also reports 0.
 
-        ``max_height`` only applies to the empty-id path: it picks the tallest
-        video at or under the cap (audio always qualifies, video is preferred) so
-        the caller can degrade a playlist track instead of refusing it. When no
-        format qualifies at all the best available one is still returned.
+        ``max_height`` only applies to the empty-id path: it picks the highest
+        video at or under the cap so the caller can degrade a playlist track
+        instead of refusing it. Audio-only media still resolves. When the media
+        *does* have video but none of it fits, the cap fails closed with
+        ``QualityLockedError`` — never a silent upgrade to a stream the caller is
+        not entitled to.
         """
         media = cls.extract_media(raw_url, site_key)
-        all_formats = media["video_formats"] + media["audio_formats"]
+        videos = media["video_formats"]
+        audios = media["audio_formats"]
+        all_formats = videos + audios
         if not all_formats:
             raise DownloaderError("No downloadable stream found for this URL.")
 
@@ -457,10 +485,12 @@ class YtDlpService:
             chosen = next((f for f in all_formats if f["format_id"] == format_id), None)
             if chosen is None:
                 raise DownloaderError("That format is no longer available. Please search the link again.")
+            is_video = any(f is chosen for f in videos)
         elif max_height is not None:
-            chosen = cls._best_under_cap(media, max_height)
+            chosen, is_video = cls._best_under_cap(media, max_height)
         else:
             chosen = all_formats[0]
+            is_video = any(f is chosen for f in videos)
 
         ext = chosen["ext"].lower()
         return {
@@ -470,6 +500,7 @@ class YtDlpService:
             "title": media["title"],
             "height": chosen.get("height") or 0,
             "quality": chosen.get("quality", ""),
+            "is_video": is_video,
         }
 
     @classmethod
@@ -540,24 +571,39 @@ class YtDlpService:
     # --- Private helpers ---
 
     @staticmethod
-    def _best_under_cap(media: dict[str, Any], max_height: int) -> dict[str, Any]:
-        """Highest video at or under ``max_height``, else the best audio.
+    def _best_under_cap(
+        media: dict[str, Any], max_height: int
+    ) -> tuple[dict[str, Any], bool]:
+        """Return ``(chosen_format, is_video)`` at or under ``max_height``.
 
-        Audio (height 0) always qualifies and is only reached when no video fits;
-        when nothing at all qualifies the best available stream wins. Formats are
-        not guaranteed to arrive sorted, so "highest" is computed explicitly.
+        Preference order, and the cap fails closed rather than leaking quality:
+
+        1. Highest video whose height is known and fits (tie-break: has audio).
+        2. Audio, only when the media offers no video at all — an audio-only
+           track has no quality to gate, so it is always allowed.
+        3. Otherwise ``QualityLockedError``: there is video, but none of it is
+           within the cap. A height-less video counts as unknown/over-cap.
+
+        Formats are not guaranteed sorted, so "highest" is computed explicitly.
         """
         videos = media["video_formats"]
-        fitting = [f for f in videos if (f.get("height") or 0) <= max_height]
+        fitting = [
+            f for f in videos if 0 < (f.get("height") or 0) <= max_height
+        ]
         if fitting:
-            return max(
+            chosen = max(
                 fitting,
                 key=lambda f: (f.get("height") or 0, bool(f.get("has_audio"))),
             )
+            return chosen, True
+
         audio = media["audio_formats"]
-        if audio:
-            return audio[0]
-        return (videos + audio)[0]
+        if not videos and audio:
+            return audio[0], False
+
+        raise QualityLockedError(
+            "This media is only available above your quality limit. Please sign in or upgrade to VIP."
+        )
 
     @staticmethod
     def _run_ytdlp(

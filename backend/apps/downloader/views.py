@@ -21,6 +21,7 @@ from apps.downloader.seo_catalog import SITE_KEYS, get_site_seo, build_site_json
 from apps.downloader.services import (
     DownloaderError,
     QualityGate,
+    QualityLockedError,
     QuotaService,
     YtDlpService,
 )
@@ -46,6 +47,19 @@ def _resolve_site_key(request: HttpRequest, site_key: str) -> str:
 
 def _is_subdomain(request: HttpRequest) -> bool:
     return bool(getattr(request, "downloader_site_key", None))
+
+
+def _quality_message(request: HttpRequest) -> str:
+    """The tier-specific refusal sent with a 403 for a locked quality."""
+    return VIP_REQUIRED_MESSAGE if request.user.is_authenticated else LOGIN_REQUIRED_MESSAGE
+
+
+def _is_over_cap(result: dict, max_height: int) -> bool:
+    """Whether a resolved video exceeds the cap. Unknown height counts as over.
+
+    Audio never reaches this check — callers gate it on ``result["is_video"]``.
+    """
+    return not 0 < result["height"] <= max_height
 
 
 class _SiteUrlBuilder:
@@ -183,28 +197,31 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
 
     # 4. Resolve the stream. Playlist track links carry no format_id, so the
     #    default best stream may exceed the cap — degrade it instead of refusing,
-    #    or the advertised free-playlist preview would break.
+    #    or the advertised free-playlist preview would break. If even the
+    #    degraded pick cannot stay under the cap the resolver fails closed.
     try:
         result = YtDlpService.resolve_download_stream(raw_url, site_key, format_id)
-        if not format_id and result["height"] > quota.max_height:
+        if not format_id and result["is_video"] and _is_over_cap(result, quota.max_height):
             result = YtDlpService.resolve_download_stream(
                 raw_url, site_key, format_id, max_height=quota.max_height
             )
+    except QualityLockedError:
+        return HttpResponse(_quality_message(request), status=403)
     except DownloaderError as exc:
         return HttpResponseBadRequest(str(exc))
 
-    # 5. Exhausted daily video allowance — audio (height 0) is never blocked
-    if result["height"] > 0 and quota.remaining is not None and quota.remaining <= 0:
+    # 5. Exhausted daily video allowance. Keyed off is_video, not height, so a
+    #    video with an unknown height still consumes quota; genuine audio (which
+    #    records height 0) is never blocked.
+    if result["is_video"] and quota.remaining is not None and quota.remaining <= 0:
         return HttpResponse(DAILY_LIMIT_MESSAGE, status=429)
 
-    # 6. An explicit format above the cap is a refusal, not a degradation
-    if format_id and result["height"] > quota.max_height:
-        message = (
-            VIP_REQUIRED_MESSAGE
-            if request.user.is_authenticated
-            else LOGIN_REQUIRED_MESSAGE
-        )
-        return HttpResponse(message, status=403)
+    # 6. The cap is a hard gate, checked on the *final* result. An explicit
+    #    format above the cap is a refusal rather than a degradation; on the
+    #    empty-id path reaching here means degradation could not help either.
+    #    A video with an unknown height counts as over-cap (fail closed).
+    if result["is_video"] and _is_over_cap(result, quota.max_height):
+        return HttpResponse(_quality_message(request), status=403)
 
     # 7. Open upstream — a failure here must not count as a download
     try:

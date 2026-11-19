@@ -1663,11 +1663,22 @@ class ResultDownloadLinkTests(TestCase):
 
 class DownloadPageGateTests(TestCase):
     @staticmethod
-    def _lock_badge_text(html):
-        """Text of the locked-row badge. Asserting on this rather than the whole
-        page proves the badge copy — the header's auth link also says Login."""
+    def _lock_badge_text(html, lang="en"):
+        """Text of the locked-row badge for the given language.
+
+        The template now renders both languages as data-lang spans inside
+        every lock-badge.  When the badge text is ``VIP`` there are no
+        spans — it is the same in both languages.
+        """
         tail = html[html.index('class="lock-badge"') :]
-        return tail[tail.index(">") + 1 : tail.index("</a>")].strip()
+        inner = tail[tail.index(">") + 1 : tail.index("</a>")].strip()
+        # VIP badges have no spans
+        if "<span" not in inner:
+            return inner
+        # Extract the text for the requested language
+        marker = f'data-lang="{lang}">'
+        start = inner.index(marker) + len(marker)
+        return inner[start : inner.index("</span>", start)]
 
     def _media(self):
         return {
@@ -1808,7 +1819,7 @@ class DownloadPageGateTests(TestCase):
 
         html = self.client.get("/vi/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
 
-        self.assertEqual("Đăng nhập", self._lock_badge_text(html))
+        self.assertEqual("Đăng nhập", self._lock_badge_text(html, lang="vi"))
 
     @patch("apps.downloader.views.YtDlpService.extract_media")
     def test_guest_sees_login_badge_and_no_vip_upsell_on_a_video_page(self, mock_extract):
@@ -1816,7 +1827,7 @@ class DownloadPageGateTests(TestCase):
 
         html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
 
-        self.assertEqual("Login", self._lock_badge_text(html))
+        self.assertEqual("Login", self._lock_badge_text(html, lang="en"))
         self.assertIn('href="/login/?next=', html)
         self.assertNotIn('href="#vip-upsell"', html)
         self.assertNotIn('id="vip-upsell"', html)

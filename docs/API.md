@@ -5,7 +5,7 @@ Không có endpoint nào khác. Base URL ví dụ dùng `http://127.0.0.1:8000` 
 
 Ba loại bề mặt:
 
-1. **HTML/SSR** — trả `text/html` (downloader trả HTML string, không qua template engine của `render()`).
+1. **HTML/SSR** — trả `text/html` (downloader dựng HTML bằng `render_to_string` cho trang site, và dùng `HttpResponse` với body chuỗi cho 400/404).
 2. **Sitemap/robots** — `application/xml` / `text/plain`.
 3. **DRF API** — `/api/...`, JSON, có pagination.
 
@@ -81,11 +81,13 @@ Ví dụ subdomain: `GET https://snaptik.kaizan.io.vn/download/?url=...` đượ
 | Upstream lỗi (timeout, non-2xx, DNS/reset) | **400** | plain text `Could not fetch the media file...` — **không** ghi `DownloadRecord`, không 500 |
 | Chất lượng bị khoá: `format_id` vượt cap, hoặc media chỉ có bản trên cap | **403** | **trang site** (`text/html`) + `quota_notice` (`Sign in to download up to 1080p.` cho khách / `This quality requires VIP.` cho user đã đăng nhập) |
 | Hết lượt video trong ngày | **429** | **trang site** (`text/html`) + `quota_notice` `Daily limit reached. Your 5 downloads reset at 00:00 UTC.` |
-| Thành công | **200** | stream file; `Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`, `Content-Type` copy từ CDN |
+| Thành công | **200** | stream file; `Content-Disposition: attachment; filename="..."` (+ `filename*=UTF-8''...` khi tên có ký tự non-ASCII), `Content-Type` copy từ CDN |
+
+> Thứ tự kiểm tra: **429 trước 403**. Một user free đã hết lượt mà xin 4K sẽ nhận **429**, không phải 403 — quota cạn là lý do từ chối đầu tiên.
 
 Quota **5 video/ngày** chỉ áp cho **user đã đăng nhập, không VIP**, chỉ tính **video**, reset lúc **00:00 UTC**, và chỉ ghi nhận khi upstream mở thành công. Khách (chưa đăng nhập) và VIP không giới hạn lượt; **audio không bao giờ bị tính hay bị cap** (kể cả khi đã hết lượt video).
 
-> Lưu ý: "track deleted" là **400**, không phải 404. Chỉ `site_key` lạ mới trả 404. Chỉ 403/429 trả HTML; các lỗi còn lại là plain text.
+> Lưu ý: "track deleted" là **400**, không phải 404. Chỉ `site_key` lạ mới trả 404. Chỉ 403/429 trả **trang HTML của site**; 400/404 trả body là chuỗi thuần (Django vẫn gắn `Content-Type: text/html` cho `HttpResponse`, nhưng body không có markup).
 
 ```bash
 # Lấy danh sách format (HTML)
@@ -111,7 +113,6 @@ curl -s -H "Host: snaptik.kaizan.io.vn" http://127.0.0.1:8000/ | head -c 300
 ```
 
 Lỗi 400/404 vì vậy in thẳng message ra terminal; 403/429 thì trả cả trang HTML (dùng `curl -i` để thấy status, hoặc mở bằng browser để thấy notice và khối upsell).
-
 `GET /<site_key>/` nhận mọi method (GET/POST đều render), nhưng form trong template là `method="get"`.
 
 ---

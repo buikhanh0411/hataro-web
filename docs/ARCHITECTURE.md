@@ -115,7 +115,7 @@ return sub if sub else site_key
 
 Hệ quả (hành vi thật, không phải bug đã sửa): trên `snaptik.kaizan.io.vn`, truy cập `/y2mate/` vẫn render **SnapTik** (vì subdomain override), nhưng URL trên thanh địa chỉ là `/y2mate/`. Dropdown "☰ Tools" trong `downloader/site.html` dùng link tuyệt đối `/y2mate/`, `/snaptik/`, `/snapsound/` nên **không chuyển site được khi đang ở subdomain** — chỉ có tác dụng ở domain gốc (route-based).
 
-Tương tự, `_SiteUrlBuilder._site_path()` trả `"/"` hoặc `"/vi/"` khi request đến từ subdomain, và `"/{site_key}/"` khi route-based. Vì vậy canonical/hreflang/sitemap tự đúng theo từng kiểu truy cập.
+Tương tự, `_SiteUrlBuilder.site_path()` trả `"/"` hoặc `"/vi/"` khi request đến từ subdomain, và `"/{site_key}/"` khi route-based. Vì vậy canonical/hreflang/sitemap tự đúng theo từng kiểu truy cập; form tìm kiếm dùng lại chính giá trị này làm `action`, để trang từ chối (403/429) không submit ngược vào endpoint tải.
 
 ### 3.4 Thứ tự URL trong `config/urls.py`
 
@@ -219,14 +219,14 @@ GET ?url=...&format_id=...
   └─ attachment_response()      → 200, stream chunk 1MB
 ```
 
-**Server giữ URL upstream.** `requests.get()` mở stream tới CDN, Server đọc rồi ghi lại từng chunk xuống client — URL của CDN **không bao giờ tới browser**. Đây là điều làm cho quality gate có ý nghĩa: ẩn các row trong trang chỉ là ẩn UI, còn gate thật là ở view; nếu client tự dựng `?format_id=...` của 4K thì server vẫn từ chối (403).
+**Server giữ URL upstream.** `requests.get()` mở stream tới CDN, server đọc rồi ghi lại từng chunk xuống client — URL của CDN **không bao giờ tới browser**. Đây là điều làm cho quality gate có ý nghĩa: ẩn các row trong trang chỉ là ẩn UI, còn gate thật là ở view; nếu client tự dựng `?format_id=...` của 4K thì server vẫn từ chối (403).
 
 `YtDlpService.resolve_download_stream()` gọi lại `extract_media()` (yt-dlp chạy lần hai cho cùng URL) và trả `{stream_url, filename, ext, title, height, quality, is_video}`. View gate trên `height`/`is_video`, rồi mới stream. `format_id` rỗng = "bản tốt nhất"; `format_id` khác rỗng mà không khớp format nào là **lỗi 400**, không bao giờ fallback (nếu fallback, người dùng có thể xin một format bị khoá và nhận format khác).
 
 Tên file do `streaming.content_disposition()` dựng, theo cặp RFC 6266:
 
 - `filename="..."` — fallback thuần ASCII (ký tự ngoài printable ASCII → `_`, gộp `_` lặp; title toàn non-ASCII thành `download.mp4` chứ không phải `.mp4`).
-- `filename*=UTF-8''...` — tên thật percent-encoded (RFC 5987).
+- `filename*=UTF-8''...` — tên thật percent-encoded (RFC 5987), **chỉ thêm khi tên thật khác fallback** (tên thuần ASCII chỉ có `filename=`).
 
 Thiếu cặp này thì một title tiếng Việt/tiếng Nhật khiến Django RFC 2047-encode **toàn bộ** header, browser không decode `Content-Disposition` và mất luôn `attachment` — file mở inline với tên rác.
 
@@ -234,7 +234,8 @@ Chi tiết transport (`apps/downloader/streaming.py`):
 
 - `CHUNK_SIZE = 1 MiB` — mỗi `iter_content()` đọc 1 MB.
 - `TIMEOUT = (10, 60)` — connect 10s, read 60s.
-- `upstream_body()` biến **mọi** lỗi transport (timeout, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên CDN timeout không bao giờ nổi lên thành 500.
+- `upstream_body()` biến **mọi** lỗi transport của riêng bước `requests.get()` (timeout kết nối, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên các lỗi đó không bao giờ nổi lên thành 500.
+- Read timeout **giữa** `iter_content()` thì không thể thành 400: header đã gửi đi rồi. Client nhận một response 200 bị cắt ngang (đúng như mọi proxy stream khác); `_chunks()` vẫn đóng upstream trong `finally`.
 - `_chunks()` đóng upstream trong `finally`, nên response được close ở **mọi** nhánh thoát, kể cả khi client ngắt giữa stream (Django đóng generator).
 - `Content-Length` và `Content-Type` được copy từ upstream khi có.
 
@@ -290,7 +291,7 @@ VIP giờ là **cơ chế thật**, không còn là badge:
 - **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
 - **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video**, không phải khi xem trang. Audio không tiêu lượt VIP.
 - **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view.
-- **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện là thứ cấp tay, không phải luồng thanh toán.
+- **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện phải gán thủ công, chưa phải luồng thanh toán.
 
 ---
 

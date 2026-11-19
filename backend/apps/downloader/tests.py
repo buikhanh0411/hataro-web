@@ -396,6 +396,66 @@ class YtDlpServiceTests(TestCase):
         self.assertEqual(result["audio_formats"][0]["quality"], "160kbps")
 
 
+class ResolveDownloadStreamTests(TestCase):
+    def _media(self):
+        return {
+            "title": "Awesome Synthwave Mix", "uploader": "U", "duration": 210,
+            "duration_display": "03:30", "thumbnail": "", "id": "abc",
+            "webpage_url": "https://www.youtube.com/watch?v=abc",
+            "video_formats": [
+                {"format_id": "22", "ext": "MP4", "quality": "720p HD", "height": 720,
+                 "has_audio": True, "no_watermark": False, "filesize_display": "24.5 MB",
+                 "url": "https://cdn.example.com/v720.mp4"},
+                {"format_id": "137", "ext": "MP4", "quality": "1080p Full HD", "height": 1080,
+                 "has_audio": False, "no_watermark": False, "filesize_display": "80 MB",
+                 "url": "https://cdn.example.com/v1080.mp4"},
+            ],
+            "audio_formats": [],
+        }
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_returns_height_quality_and_safe_filename(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        result = YtDlpService.resolve_download_stream("https://www.youtube.com/watch?v=abc", "y2mate", "137")
+
+        self.assertEqual(result["stream_url"], "https://cdn.example.com/v1080.mp4")
+        self.assertEqual(result["height"], 1080)
+        self.assertEqual(result["quality"], "1080p Full HD")
+        self.assertEqual(result["filename"], "Awesome_Synthwave_Mix.mp4")
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_unknown_format_id_raises_instead_of_silently_picking_default(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        with self.assertRaises(DownloaderError):
+            YtDlpService.resolve_download_stream("https://www.youtube.com/watch?v=abc", "y2mate", "999")
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_empty_format_id_still_picks_the_best_stream(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        result = YtDlpService.resolve_download_stream("https://www.youtube.com/watch?v=abc", "y2mate", "")
+
+        self.assertEqual(result["height"], 720)
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_audio_format_reports_zero_height_and_keeps_quality_label(self, mock_extract):
+        media = self._media()
+        media["audio_formats"] = [
+            {"format_id": "140", "ext": "M4A", "quality": "128kbps", "bitrate": 128,
+             "filesize_display": "3 MB", "url": "https://cdn.example.com/a128.m4a"},
+        ]
+        mock_extract.return_value = media
+
+        result = YtDlpService.resolve_download_stream("https://www.youtube.com/watch?v=abc", "y2mate", "140")
+
+        self.assertEqual(result["height"], 0)
+        self.assertEqual(result["quality"], "128kbps")
+        self.assertEqual(result["filename"], "Awesome_Synthwave_Mix.m4a")
+        self.assertEqual(result["stream_url"], "https://cdn.example.com/a128.m4a")
+
+
 class DownloaderViewAndMultiSiteTests(TestCase):
     def test_english_routes_render_seo_meta_and_json_ld(self):
         for site_key in SITE_KEYS:

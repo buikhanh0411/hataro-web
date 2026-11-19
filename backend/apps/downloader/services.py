@@ -429,19 +429,33 @@ class YtDlpService:
 
     @classmethod
     def resolve_download_stream(cls, raw_url: str, site_key: str, format_id: str) -> dict[str, Any]:
-        """Resolve a specific format to its direct stream URL."""
+        """Resolve one format to its direct stream URL plus the facts a caller must gate on.
+
+        An empty ``format_id`` (playlist track links) means "best available". A
+        non-empty id that matches nothing is an error — never a silent fallback,
+        or a requester could ask for a locked format and receive another one.
+        ``height`` is 0 for audio so audio never consumes the video quota.
+        """
         media = cls.extract_media(raw_url, site_key)
         all_formats = media["video_formats"] + media["audio_formats"]
         if not all_formats:
             raise DownloaderError("No downloadable stream found for this URL.")
 
-        chosen = next((f for f in all_formats if f["format_id"] == format_id), all_formats[0])
+        if format_id:
+            chosen = next((f for f in all_formats if f["format_id"] == format_id), None)
+            if chosen is None:
+                raise DownloaderError("That format is no longer available. Please search the link again.")
+        else:
+            chosen = all_formats[0]
+
         ext = chosen["ext"].lower()
         return {
             "stream_url": chosen["url"],
             "filename": MediaFormatter.safe_filename(media["title"], ext),
             "ext": ext,
             "title": media["title"],
+            "height": chosen.get("height") or 0,
+            "quality": chosen.get("quality", ""),
         }
 
     @classmethod

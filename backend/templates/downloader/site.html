@@ -235,7 +235,51 @@
             text-decoration: none;
         }
         .lock-badge:hover { background: var(--accent); color: #fff; text-decoration: none; }
-        .quota-note { font-size: .85rem; opacity: .8; margin-bottom: 0.5rem; }
+        .quota-note {
+            font-size: .85rem; font-weight: 700; margin-bottom: 0.5rem;
+            color: var(--accent); opacity: 1;
+        }
+        .quota-note .upgrade-link {
+            margin-left: .5rem; font-size: .75rem; font-weight: 600;
+            color: #fff; background: var(--accent); padding: 2px 10px;
+            border-radius: 4px; text-decoration: none; letter-spacing: .03em;
+        }
+        .quota-note .upgrade-link:hover { opacity: .85; text-decoration: none; }
+
+        /* Download progress overlay */
+        .dl-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(0,0,0,.75); z-index: 9999;
+            justify-content: center; align-items: center;
+        }
+        .dl-overlay.active { display: flex; }
+        .dl-modal {
+            background: var(--surface); border: 1px solid var(--border);
+            padding: 2rem 2.5rem; width: 380px; max-width: 90vw; text-align: center;
+        }
+        .dl-modal h3 { font-size: 1rem; margin-bottom: 1rem; }
+        .dl-progress-bar {
+            width: 100%; height: 6px; background: var(--surface-2);
+            border: 1px solid var(--border); overflow: hidden; margin-bottom: .75rem;
+        }
+        .dl-progress-fill {
+            height: 100%; width: 0%; background: var(--accent);
+            transition: width .3s ease;
+        }
+        .dl-progress-text { font-size: .75rem; color: var(--text-muted); margin-bottom: .5rem; }
+        .dl-status { font-size: .8rem; color: var(--text); margin-bottom: .25rem; }
+        .dl-hint { font-size: .7rem; color: var(--text-muted); margin-top: .75rem; }
+
+        /* Toast notification */
+        .dl-toast {
+            position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 10000;
+            background: var(--accent); color: #fff; padding: .6rem 1.2rem;
+            font-family: var(--font); font-size: .8rem; font-weight: 600;
+            letter-spacing: .03em; border-radius: 4px;
+            transform: translateY(120%); opacity: 0;
+            transition: transform .3s ease, opacity .3s ease;
+        }
+        .dl-toast.show { transform: translateY(0); opacity: 1; }
 
         /* Content Sections */
         .content-section {
@@ -432,8 +476,10 @@
                     <p class="quota-note">
                         {% if lang == 'vi' %}
                             Còn {{ remaining }}/{{ daily_limit }} lượt tải hôm nay — làm mới lúc 00:00 UTC
+                            <a class="upgrade-link" href="#vip-upsell">Nâng cấp</a>
                         {% else %}
                             {{ remaining }} of {{ daily_limit }} downloads left today — resets 00:00 UTC
+                            <a class="upgrade-link" href="#vip-upsell">Upgrade</a>
                         {% endif %}
                     </p>
                     {% endif %}
@@ -659,5 +705,115 @@
             <p>&copy; 2026 {{ seo.brand }} by <a href="https://kaizan.io.vn">Kaizan</a>. All rights reserved.</p>
         </div>
     </footer>
+
+    <!-- Download progress overlay -->
+    <div class="dl-overlay" id="dlOverlay">
+        <div class="dl-modal">
+            <h3 id="dlTitle">{% if lang == 'vi' %}Đang chuẩn bị tải xuống…{% else %}Preparing download…{% endif %}</h3>
+            <div class="dl-status" id="dlStatus">{% if lang == 'vi' %}Đang kết nối máy chủ…{% else %}Connecting to server…{% endif %}</div>
+            <div class="dl-progress-bar"><div class="dl-progress-fill" id="dlFill"></div></div>
+            <div class="dl-progress-text" id="dlPercent">0%</div>
+            <div class="dl-hint">{% if lang == 'vi' %}Vui lòng không đóng trang này{% else %}Please do not close this page{% endif %}</div>
+        </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="dl-toast" id="dlToast"></div>
+
+    <script>
+    (function() {
+        var overlay = document.getElementById('dlOverlay');
+        var fill    = document.getElementById('dlFill');
+        var pct     = document.getElementById('dlPercent');
+        var status  = document.getElementById('dlStatus');
+        var title   = document.getElementById('dlTitle');
+        var toast   = document.getElementById('dlToast');
+        var lang    = '{{ lang }}';
+
+        var steps = lang === 'vi'
+            ? ['Đang kết nối máy chủ…','Đang tải dữ liệu…','Đang xử lý video…','Đang ghép âm thanh…','Đang hoàn tất…']
+            : ['Connecting to server…','Fetching media data…','Processing video…','Merging audio…','Finalizing…'];
+
+        function showToast(msg, ms) {
+            toast.textContent = msg;
+            toast.classList.add('show');
+            setTimeout(function() { toast.classList.remove('show'); }, ms || 4000);
+        }
+
+        function fakeProgress(onDone) {
+            var progress = 0;
+            var step = 0;
+            var iv = setInterval(function() {
+                // Accelerate at start, slow near end
+                if (progress < 30)       progress += Math.random() * 8 + 3;
+                else if (progress < 60)  progress += Math.random() * 5 + 1;
+                else if (progress < 85)  progress += Math.random() * 2 + 0.5;
+                else if (progress < 95)  progress += Math.random() * 0.8;
+
+                if (progress > 95) progress = 95; // cap until real download starts
+
+                fill.style.width = progress + '%';
+                pct.textContent  = Math.floor(progress) + '%';
+
+                // Rotate status messages
+                var newStep = Math.min(Math.floor(progress / 20), steps.length - 1);
+                if (newStep !== step) {
+                    step = newStep;
+                    status.textContent = steps[step];
+                }
+            }, 400);
+
+            // After fake phase, return interval so caller can clear it
+            return iv;
+        }
+
+        // Intercept all download links
+        document.addEventListener('click', function(e) {
+            var link = e.target.closest('.dl-link');
+            if (!link) return;
+            e.preventDefault();
+
+            var url = link.getAttribute('href');
+
+            // Show overlay
+            overlay.classList.add('active');
+            fill.style.width = '0%';
+            pct.textContent = '0%';
+            status.textContent = steps[0];
+            title.textContent = lang === 'vi' ? 'Đang chuẩn bị tải xuống…' : 'Preparing download…';
+
+            showToast(lang === 'vi' ? '⬇ Bắt đầu tải xuống…' : '⬇ Download started…', 3000);
+
+            var iv = fakeProgress();
+
+            // After 3-6 seconds of fake progress, redirect to actual download
+            var delay = 3000 + Math.random() * 3000;
+            setTimeout(function() {
+                clearInterval(iv);
+
+                // Complete the bar
+                fill.style.width = '100%';
+                pct.textContent = '100%';
+                status.textContent = lang === 'vi' ? 'Đang tải xuống…' : 'Downloading…';
+                title.textContent = lang === 'vi' ? 'Tải xuống đang bắt đầu!' : 'Download starting!';
+
+                showToast(lang === 'vi' ? '✅ File đang được tải xuống!' : '✅ File is downloading!', 5000);
+
+                // Open download in hidden iframe (keeps user on page)
+                var iframe = document.createElement('iframe');
+                iframe.style.display = 'none';
+                iframe.src = url;
+                document.body.appendChild(iframe);
+
+                // Hide overlay after a moment
+                setTimeout(function() {
+                    overlay.classList.remove('active');
+                    // Clean up iframe later
+                    setTimeout(function() { iframe.remove(); }, 60000);
+                }, 2000);
+            }, delay);
+        });
+    })();
+    </script>
 </body>
 </html>

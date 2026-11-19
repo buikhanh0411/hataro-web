@@ -166,9 +166,13 @@
 </head>
 <body>
     <div class="pricing-page">
-        <div class="pricing-header">
+        <div class="pricing-header" data-lang="en">
             <h1>Choose Your Plan</h1>
             <p>All plans include access to Y2Mate, SnapTik & SnapSound — no watermark, HD quality.</p>
+        </div>
+        <div class="pricing-header" data-lang="vi" style="display:none">
+            <h1>Chọn Gói Của Bạn</h1>
+            <p>Tất cả gói đều bao gồm Y2Mate, SnapTik & SnapSound — không watermark, chất lượng HD.</p>
         </div>
 
         <div class="currency-tabs">
@@ -288,8 +292,8 @@
             </div>
         </div>
 
-        <!-- Compare -->
-        <div class="faq-section">
+        <!-- FAQ EN -->
+        <div class="faq-section" data-lang="en">
             <h2>Frequently Asked Questions</h2>
             <div class="faq-item">
                 <div class="faq-q">What counts as a download?</div>
@@ -309,8 +313,35 @@
             </div>
         </div>
 
-        <div class="pricing-footer">
+        <!-- FAQ VI -->
+        <div class="faq-section" data-lang="vi" style="display:none">
+            <h2>Câu Hỏi Thường Gặp</h2>
+            <div class="faq-item">
+                <div class="faq-q">Lượt tải được tính như thế nào?</div>
+                <div class="faq-a">Mỗi file video hoặc audio bạn tải về tính là một lượt. Giới hạn hàng ngày được làm mới lúc 00:00 UTC.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">Có thể hủy bất cứ lúc nào không?</div>
+                <div class="faq-a">Có — hủy bất cứ lúc nào từ trang tài khoản. Gói vẫn hoạt động đến hết kỳ thanh toán.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">Chấp nhận phương thức thanh toán nào?</div>
+                <div class="faq-a">Chấp nhận Visa, Mastercard, PayPal và chuyển khoản ngân hàng nội địa. Thanh toán được xử lý an toàn.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">Người dùng miễn phí có được tải không?</div>
+                <div class="faq-a">Có — khách vãng lai tải không giới hạn ở 720p. Đăng nhập miễn phí được 5 lượt HD/ngày (tối đa 1080p).</div>
+            </div>
+        </div>
+
+        <div class="pricing-footer" data-lang="en">
             <a href="/">← Home</a>
+            <a href="/y2mate/">Y2Mate</a>
+            <a href="/snaptik/">SnapTik</a>
+            <a href="/snapsound/">SnapSound</a>
+        </div>
+        <div class="pricing-footer" data-lang="vi" style="display:none">
+            <a href="/">← Trang chủ</a>
             <a href="/y2mate/">Y2Mate</a>
             <a href="/snaptik/">SnapTik</a>
             <a href="/snapsound/">SnapSound</a>
@@ -322,17 +353,19 @@
         var tabs = document.querySelectorAll('.currency-tab');
         var usd  = document.getElementById('plans-usd');
         var vnd  = document.getElementById('plans-vnd');
+        var enEls = document.querySelectorAll('[data-lang="en"]');
+        var viEls = document.querySelectorAll('[data-lang="vi"]');
+
         tabs.forEach(function(tab) {
             tab.addEventListener('click', function() {
                 tabs.forEach(function(t) { t.classList.remove('active'); });
                 tab.classList.add('active');
-                if (tab.dataset.currency === 'vnd') {
-                    usd.style.display = 'none';
-                    vnd.style.display = '';
-                } else {
-                    vnd.style.display = 'none';
-                    usd.style.display = '';
-                }
+                var isVi = tab.dataset.currency === 'vnd';
+                usd.style.display = isVi ? 'none' : '';
+                vnd.style.display = isVi ? '' : 'none';
+                enEls.forEach(function(el) { el.style.display = isVi ? 'none' : ''; });
+                viEls.forEach(function(el) { el.style.display = isVi ? '' : 'none'; });
+                document.documentElement.lang = isVi ? 'vi' : 'en';
             });
         });
     })();

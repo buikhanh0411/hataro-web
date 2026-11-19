@@ -734,36 +734,80 @@ git commit -m "feat: show locked formats and remaining daily downloads"
 
 **Files:**
 - Modify: `backend/apps/downloader/views.py`
-- Modify: `backend/apps/downloader/admin.py` (create if missing)
+- Create: `backend/apps/downloader/admin.py`
 - Test: `backend/apps/downloader/tests.py`
 
 **Interfaces:**
 - Consumes: everything from Task 5.
-- Produces: no new public API; `downloader_download_view` keeps returning 403/429 status codes.
+- Produces: no new public API; `downloader_download_view` keeps returning 403/429 status codes, but the body is now the rendered site page with a `quota_notice`.
+
+**Why:** the download button on the page leads to a bare-text 403/429, so a refused user lands on a dead end with no navigation and no way back to the page. The template already has a `{% if quota_notice %}` block (Task 6) that nothing passes yet.
 
 - [ ] **Step 1: Write the failing tests**
 
+A new class at the end of `tests.py`. Note the resolved dict **must** carry `is_video` — the view reads it.
+
 ```python
 class DownloadRefusalPageTests(TestCase):
+    URL = "https://www.youtube.com/watch?v=abc"
+
+    def _resolved(self, height=1080, quality="1080p Full HD", is_video=True):
+        return {"stream_url": "https://cdn.example.com/u.mp4", "filename": "f.mp4",
+                "ext": "mp4", "title": "t", "height": height, "quality": quality,
+                "is_video": is_video}
+
+    def _exhaust(self, user):
+        for _ in range(5):
+            DownloadRecord.objects.create(
+                user=user, site_key="y2mate", height=1080, quality="1080p Full HD"
+            )
+
     @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
     def test_quota_refusal_renders_the_site_page_with_a_notice(self, mock_resolve):
         user = User.objects.create_user(username="free11", password="password123")
         self.client.force_login(user)
-        for _ in range(5):
-            DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
-        mock_resolve.return_value = {"stream_url": "u", "filename": "f.mp4", "ext": "mp4",
-                                     "title": "t", "height": 1080, "quality": "1080p Full HD"}
+        self._exhaust(user)
+        mock_resolve.return_value = self._resolved()
 
-        resp = self.client.get("/y2mate/download/", {"url": "https://www.youtube.com/watch?v=abc", "format_id": "137"})
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
 
         self.assertEqual(resp.status_code, 429)
         html = resp.content.decode()
         self.assertIn("download limit", html.lower())
         self.assertIn("00:00 UTC", html)
+        self.assertEqual(DownloadRecord.objects.count(), 5)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_quota_refusal_page_is_a_real_page_not_a_bare_body(self, mock_resolve):
+        user = User.objects.create_user(username="free12", password="password123")
+        self.client.force_login(user)
+        self._exhaust(user)
+        mock_resolve.return_value = self._resolved()
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
+
+        self.assertEqual(resp["Content-Type"], "text/html; charset=utf-8")
+        html = resp.content.decode()
+        # Navigation and the search form come from the site template, not the refusal string
+        self.assertIn("<html", html)
+        self.assertIn('class="search-form"', html)
+        self.assertIn('name="url"', html)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_quality_refusal_renders_the_site_page_with_a_notice(self, mock_resolve):
+        """A guest asking for 4K gets the page + an upsell notice, not a bare line of text."""
+        mock_resolve.return_value = self._resolved(height=2160, quality="4K UHD")
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
+
+        self.assertEqual(resp.status_code, 403)
+        html = resp.content.decode()
+        self.assertIn("<html", html)
+        self.assertIn("Sign in to download up to 1080p.", html)
+        self.assertEqual(DownloadRecord.objects.count(), 0)
 
     def test_record_is_registered_in_admin(self):
         from django.contrib import admin
-        from apps.downloader.models import DownloadRecord
 
         self.assertIn(DownloadRecord, admin.site._registry)
 ```
@@ -771,11 +815,48 @@ class DownloadRefusalPageTests(TestCase):
 - [ ] **Step 2: Run to verify failure**
 
 Run: `cd backend; .\.venv\Scripts\python.exe manage.py test apps.downloader.tests.DownloadRefusalPageTests -v 2`
-Expected: FAIL — body is plain text, `DownloadRecord` not registered.
+Expected: FAIL — the body is a plain string (no `<html`, no `search-form`), and `DownloadRecord` is not registered.
 
 - [ ] **Step 3: Implement**
 
-Factor a helper `_render_site_with_notice(request, site_key, message, status)` that reuses `downloader_site_view`'s rendering path with `quota_notice=message` and returns the given status. Call it for the 403 and 429 branches.
+**Do not** call `downloader_site_view` from the download view — it would re-run `extract_media` on `request.GET["url"]`, i.e. a second yt-dlp call on exactly the refusal path that must stay cheap, and it would re-show the results the user was just refused.
+
+Instead extract the context build out of `downloader_site_view` so both views share one rendering path:
+
+```python
+def _site_context(request, site_key, lang, *, media=None, playlist=None,
+                  error_message=None, submitted_url="", quota_notice=None):
+    """Build the template context. Single owner of the page's variables."""
+    quota = QuotaService.for_request(request)
+    seo = get_site_seo(site_key, lang)
+    urls = _SiteUrlBuilder(request, site_key)
+    ...
+    return context
+
+
+def _render_site(request, site_key, lang, status=200, **overrides):
+    context = _site_context(request, site_key, lang, **overrides)
+    html = render_to_string("downloader/site.html", context, request=request)
+    return HttpResponse(html, status=status)
+```
+
+Then:
+- `downloader_site_view` keeps its own flow (resolve site, extract, `QualityGate.mark`) and ends with `return _render_site(request, site_key, lang, media=media, playlist=playlist, error_message=error_message, submitted_url=submitted_url)`.
+- The 429 branch: `return _render_site(request, site_key, "en", status=429, submitted_url=raw_url, quota_notice=DAILY_LIMIT_MESSAGE)`.
+- The 403 branch: same with `quota_notice=_quality_message(request)`.
+
+`quota_notice` must be a real key in the context (default `None`) so the template's `{% if quota_notice %}` is not an undefined-variable lookup.
+
+Also make the 429 text derive from the constant instead of hardcoding "5", the way Task 6 made the on-page note derive its limit:
+
+```python
+DAILY_LIMIT_MESSAGE = (
+    f"Daily limit reached. Your {QuotaService.DAILY_FREE_VIDEO_LIMIT} downloads "
+    "reset at 00:00 UTC."
+)
+```
+
+(Keep the wording; only the number becomes derived. Assert it with a test that patches `DAILY_FREE_VIDEO_LIMIT` — mirror `test_quota_note_follows_the_daily_limit_constant`, which is already in the suite.)
 
 `backend/apps/downloader/admin.py`:
 

@@ -187,7 +187,7 @@ flowchart LR
   - video: `vcodec != "none"` **và** site ≠ snapsound; effective height = `min(width, height)` khi cả hai dương (để video dọc 9:16 như `720x1280` hoặc `1080x1920` vẫn đúng bậc 720p/1080p); `no_watermark` chỉ đúng với snaptik khi format_note/format_id không chứa watermark/wm; quality label theo height (4K UHD / 2K QHD / 1080p Full HD / 720p HD / `{h}p` / "HD MP4").
   - audio: `acodec != "none"` **hoặc** site == snapsound; bitrate `round(abr or tbr)` mặc định 128; ext `mp3`/`mpeg` → `MP3`.
   - dedup theo `(quality, ext, has_audio)` / `(quality, ext)`; video sort ưu tiên has_audio → no_watermark → height giảm dần; audio sort bitrate giảm dần.
-- **`YtDlpService`** — orchestrator, opts cố định: `quiet, no_warnings, noplaylist, skip_download, extract_flat` (+ `playlistend` khi cần). Nếu info có `entries` (playlist 1 phần tử) → lấy `entries[0]`. Nếu không classify được format nào nhưng có `info["url"]` → `_fallback_format()` tạo 1 entry MP4 (hoặc MP3 320kbps cho snapsound).
+- **`YtDlpService`** — orchestrator, opts cố định: `quiet, no_warnings, noplaylist, skip_download, extract_flat` (+ `playlistend` khi cần). Nếu info có `entries` (playlist 1 phần tử) → lấy `entries[0]`. Nếu không classify được format nào nhưng có `info["url"]` → `_fallback_format()` tạo 1 entry MP4 (hoặc MP3 320kbps cho snapsound). Entry MP4 đó lấy `height` từ chính info (`min(width, height)` khi có cả hai) và để **0 khi info không nói gì** — không bao giờ tự gán 720, vì height là ranh giới của quality gate.
 - Giới hạn hiển thị: **8 video**, **6 audio**.
 
 ### 5.2 Map lỗi của `_run_ytdlp`
@@ -289,7 +289,7 @@ VIP giờ là **cơ chế thật**, không còn là badge:
 
 - **`QuotaService.for_request()` là nguồn sự thật duy nhất.** Nó trả `DownloadQuota(max_height, remaining, is_vip, unlimited_playlist)`; view, `QualityGate` và template đều chỉ đọc named tuple đó. Hằng số: `GUEST_MAX_HEIGHT = 720`, `FREE_MAX_HEIGHT = 1080`, `VIP_MAX_HEIGHT = 1_000_000`, `DAILY_FREE_VIDEO_LIMIT = 5`.
 - **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
-- **VIP one-time:** `consume_one_time()` (cập nhật atomic bằng `F("downloads_used") + 1`) được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Audio không tiêu lượt VIP.
+- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Nó là một `UPDATE ... SET downloads_used = F("downloads_used") + 1 WHERE downloads_used < 1`, nên điều kiện "chưa dùng" nằm ngay trong câu lệnh: hai request đồng thời cùng thấy pass còn hiệu lực thì chỉ request đầu tiêu được, request sau update 0 row. Audio không tiêu lượt VIP.
 - **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view. Video `height <= 0` (không có `bitrate`) bị khoá với mọi tier có cap và chỉ mở cho VIP, đồng bộ với fail-closed ở view; audio (`bitrate` không kèm `height`) luôn mở.
 - **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện phải gán thủ công, chưa phải luồng thanh toán.
 
@@ -307,6 +307,6 @@ Lỗi ở downloader **không** đi qua handler: view tự trả response. 400 (
 
 ## 10. Test
 
-150 test, chia: `apps/downloader/tests.py` 119, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
+153 test, chia: `apps/downloader/tests.py` 122, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
 Tất cả chạy trên SQLite in-memory (`if "test" in sys.argv → NAME=":memory:"`), nên test không bao giờ chạm Postgres/Supabase.
 yt-dlp được mock bằng `unittest.mock.patch` — test **không** gọi mạng.

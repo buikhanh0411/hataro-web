@@ -225,6 +225,18 @@
         }
         .dl-link:hover { background: var(--accent); color: #fff; text-decoration: none; }
 
+        /* Locked formats & quota */
+        .format-row.locked td { opacity: .45; }
+        .lock-badge {
+            display: inline-block;
+            font-size: .75rem; letter-spacing: 0.05em; text-transform: uppercase;
+            color: var(--accent); border: 1px solid var(--accent);
+            padding: 2px 8px; border-radius: 999px;
+            text-decoration: none;
+        }
+        .lock-badge:hover { background: var(--accent); color: #fff; text-decoration: none; }
+        .quota-note { font-size: .85rem; opacity: .8; }
+
         /* Content Sections */
         .content-section {
             padding: 2.5rem 0; border-top: 1px solid var(--border);
@@ -396,6 +408,10 @@
             <div class="error-msg">⚠ {{ error_message }}</div>
             {% endif %}
 
+            {% if quota_notice %}
+            <div class="error-msg">{{ quota_notice }}</div>
+            {% endif %}
+
             {% if media %}
             <!-- Results -->
             <div class="results">
@@ -412,6 +428,15 @@
                 {% if media.video_formats %}
                 <div class="format-section">
                     <h3>{% if lang == 'vi' %}Định Dạng Video{% else %}Video Formats{% endif %}</h3>
+                    {% if remaining is not None %}
+                    <p class="quota-note">
+                        {% if lang == 'vi' %}
+                            Còn {{ remaining }}/5 lượt tải hôm nay — làm mới lúc 00:00 UTC
+                        {% else %}
+                            {{ remaining }} of 5 downloads left today — resets 00:00 UTC
+                        {% endif %}
+                    </p>
+                    {% endif %}
                     <table class="format-table">
                         <thead>
                             <tr>
@@ -423,15 +448,23 @@
                         </thead>
                         <tbody>
                             {% for fmt in media.video_formats %}
-                            <tr>
+                            <tr class="format-row{% if fmt.locked %} locked{% endif %}">
                                 <td>{{ fmt.quality }}</td>
                                 <td>{{ fmt.ext }}</td>
                                 <td>{{ fmt.filesize_display }}</td>
                                 <td>
+                                    {% if fmt.locked %}
+                                    <a class="lock-badge"
+                                       href="{% if fmt.unlock_reason == 'vip' and vip_upsell %}#vip-upsell{% else %}/login/?next={{ request.get_full_path|urlencode }}{% endif %}"
+                                       rel="nofollow">
+                                        {% if fmt.unlock_reason == 'vip' %}VIP{% else %}Login{% endif %}
+                                    </a>
+                                    {% else %}
                                     <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"
                                        class="dl-link" rel="nofollow">
                                         {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
                                     </a>
+                                    {% endif %}
                                 </td>
                             </tr>
                             {% endfor %}
@@ -525,7 +558,7 @@
                 </table>
 
                 {% if vip_upsell %}
-                <div class="vip-upsell">
+                <div class="vip-upsell" id="vip-upsell">
                     <h3>{{ seo.playlist.cta }}</h3>
                     <p>
                         {% if lang == 'vi' %}

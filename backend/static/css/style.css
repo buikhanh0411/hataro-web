@@ -600,6 +600,33 @@ img { max-width: 100%; height: auto; }
 .dl-cta-accent-tt { border-left: 3px solid #00f2fe; }
 .dl-cta-accent-sc { border-left: 3px solid #ff5500; }
 
+/* --- Downloader Locked Formats & Quota --- */
+.format-row.locked td {
+    opacity: .45;
+}
+.lock-badge {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: .75rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+    padding: 2px 8px;
+    /* Beats the global `* { border-radius: 0 !important }` reset above. */
+    border-radius: 999px !important;
+    text-decoration: none;
+}
+.lock-badge:hover {
+    background: var(--accent);
+    color: #fff;
+    text-decoration: none;
+}
+.quota-note {
+    font-size: .85rem;
+    opacity: .8;
+}
+
 /* --- Footer --- */
 .site-footer {
     margin-top: auto;

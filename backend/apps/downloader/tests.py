@@ -1321,6 +1321,60 @@ class ResultDownloadLinkTests(TestCase):
         self.assertIn("format_id=hls_mp3_128", html)
 
 
+class DownloadPageGateTests(TestCase):
+    def _media(self):
+        return {
+            "id": "abc", "title": "Awesome Synthwave Mix", "uploader": "U", "duration": 210,
+            "duration_display": "03:30", "thumbnail": "",
+            "webpage_url": "https://www.youtube.com/watch?v=abc",
+            "video_formats": [
+                {"format_id": "22", "ext": "MP4", "quality": "720p HD", "height": 720,
+                 "has_audio": True, "no_watermark": False, "filesize_display": "24.5 MB",
+                 "url": "https://cdn.example.com/v720.mp4"},
+                {"format_id": "313", "ext": "MP4", "quality": "4K UHD", "height": 2160,
+                 "has_audio": False, "no_watermark": False, "filesize_display": "120 MB",
+                 "url": "https://cdn.example.com/v4k.mp4"},
+            ],
+            "audio_formats": [],
+        }
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_guest_page_shows_4k_row_locked_with_login_link(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn("locked", html)
+        self.assertIn("4K UHD", html)
+        self.assertIn("/login/", html)
+        self.assertIn("format_id=22", html)
+        self.assertNotIn("format_id=313", html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_free_user_sees_remaining_downloads(self, mock_extract):
+        user = User.objects.create_user(username="free9", password="password123")
+        self.client.force_login(user)
+        DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn("4 of 5", html)
+        self.assertIn("00:00 UTC", html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_vip_page_has_no_locked_rows(self, mock_extract):
+        user = User.objects.create_user(username="vip10", password="password123")
+        VipSubscription.objects.create(user=user, plan=VipPlan.MONTHLY, expires_at=timezone.now() + timedelta(days=30))
+        self.client.force_login(user)
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn("format_id=313", html)
+        self.assertNotIn('class="format-row locked"', html)
+
+
 class PlaylistSeoTests(TestCase):
     def test_playlist_copy_is_published_for_platforms_that_support_it(self):
         for site_key in ("y2mate", "snapsound"):

@@ -199,6 +199,8 @@ def _site_context(
     if quota is None:
         quota = QuotaService.for_request(request)
     seo = get_site_seo(site_key, lang)
+    seo_en = get_site_seo(site_key, "en")
+    seo_vi = get_site_seo(site_key, "vi")
     urls = _SiteUrlBuilder(request, site_key)
     canonical = urls.canonical(lang)
 
@@ -227,6 +229,8 @@ def _site_context(
     )
     return {
         "seo": seo,
+        "seo_en": seo_en,
+        "seo_vi": seo_vi,
         "lang": lang,
         "site_key": site_key,
         "canonical": canonical,

@@ -216,6 +216,36 @@ class QualityGateTests(TestCase):
         self.assertEqual(marked[2]["unlock_reason"], "login")
         self.assertTrue(marked[3]["locked"])
 
+    def test_guest_unlocked_rows_have_empty_reason_and_all_keys(self):
+        quota = DownloadQuota(720, None, False, False)
+
+        marked = QualityGate.mark(self._formats(), quota)
+
+        self.assertEqual(marked[0]["unlock_reason"], "")
+        self.assertEqual(marked[1]["unlock_reason"], "")
+        for entry in marked:
+            self.assertIn("locked", entry)
+            self.assertIn("unlock_reason", entry)
+
+    def test_guest_zero_height_is_unlocked(self):
+        quota = DownloadQuota(720, None, False, False)
+
+        marked = QualityGate.mark(self._formats(), quota)
+
+        self.assertEqual(marked[4]["format_id"], "default")
+        self.assertFalse(marked[4]["locked"])
+        self.assertEqual(marked[4]["unlock_reason"], "")
+
+    def test_mark_does_not_mutate_inputs_and_returns_copies(self):
+        quota = DownloadQuota(720, None, False, False)
+        formats = self._formats()
+
+        marked = QualityGate.mark(formats, quota)
+
+        self.assertNotIn("locked", formats[0])
+        self.assertNotIn("unlock_reason", formats[0])
+        self.assertIsNot(marked[0], formats[0])
+
     def test_free_user_has_only_above_1080_locked_with_vip_reason(self):
         quota = DownloadQuota(1080, 5, False, False)
 
@@ -236,7 +266,11 @@ class QualityGateTests(TestCase):
         quota = DownloadQuota(720, None, False, False)
         audio = [{"format_id": "140", "bitrate": 128, "quality": "128kbps"}]
 
-        self.assertFalse(QualityGate.mark(audio, quota)[0]["locked"])
+        marked = QualityGate.mark(audio, quota)
+
+        self.assertFalse(marked[0]["locked"])
+        self.assertEqual(marked[0]["unlock_reason"], "")
+        self.assertIn("unlock_reason", marked[0])
 
 
 class SeoCatalogTests(TestCase):

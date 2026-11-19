@@ -184,7 +184,7 @@ flowchart LR
 - **`PLATFORM_DOMAINS`** — allowlist theo site: `y2mate` ↔ youtube.com/youtu.be/m.youtube.com/music.youtube.com/youtube-nocookie.com; `snaptik` ↔ tiktok.com + vm/vt/m; `snapsound` ↔ soundcloud.com + on.soundcloud.com + snd.sc. So khớp: `host == d` hoặc `host.endswith("." + d)`.
 - **`URLValidator`** — `validate()` raise `DownloaderError` với 3 message cố định: rỗng → *"Please enter a valid media link."*; sai format → *"Invalid URL format. Link must start with https://"*; sai nền tảng → *"Unsupported link for this tool..."*. `is_playlist_url()` nhận diện `list=`//`/playlist` (y2mate) và `/sets/` (snapsound), TikTok luôn `False`.
 - **`FormatClassifier`** — tách `video_formats` / `audio_formats`:
-  - video: `vcodec != "none"` **và** site ≠ snapsound; `no_watermark` chỉ đúng với snaptik khi format_note/format_id không chứa watermark/wm; quality label theo height (4K UHD / 2K QHD / 1080p Full HD / 720p HD / `{h}p` / "HD MP4").
+  - video: `vcodec != "none"` **và** site ≠ snapsound; effective height = `min(width, height)` khi cả hai dương (để video dọc 9:16 như `720x1280` hoặc `1080x1920` vẫn đúng bậc 720p/1080p); `no_watermark` chỉ đúng với snaptik khi format_note/format_id không chứa watermark/wm; quality label theo height (4K UHD / 2K QHD / 1080p Full HD / 720p HD / `{h}p` / "HD MP4").
   - audio: `acodec != "none"` **hoặc** site == snapsound; bitrate `round(abr or tbr)` mặc định 128; ext `mp3`/`mpeg` → `MP3`.
   - dedup theo `(quality, ext, has_audio)` / `(quality, ext)`; video sort ưu tiên has_audio → no_watermark → height giảm dần; audio sort bitrate giảm dần.
 - **`YtDlpService`** — orchestrator, opts cố định: `quiet, no_warnings, noplaylist, skip_download, extract_flat` (+ `playlistend` khi cần). Nếu info có `entries` (playlist 1 phần tử) → lấy `entries[0]`. Nếu không classify được format nào nhưng có `info["url"]` → `_fallback_format()` tạo 1 entry MP4 (hoặc MP3 320kbps cho snapsound).
@@ -209,19 +209,19 @@ GET ?url=...&format_id=...
   ├─ site_key không hợp lệ  → 404 "Not Found"
   ├─ thiếu url              → 400 "Missing 'url' parameter."
   ├─ quota = QuotaService.for_request(request)
-  ├─ resolve_download_stream()  → DownloaderError → 400
-  │     ├─ format_id rỗng (playlist track) quá cap → resolve lại với max_height
-  │     └─ không bản nào ≤ cap     → QualityLockedError → 403
+  ├─ resolve_download_stream(..., max_height=cap nếu format_id rỗng)  → DownloaderError → 400
+  │     └─ không bản nào ≤ cap → QualityLockedError → 429 (nếu hết lượt) trước 403
   ├─ hết lượt video trong ngày → 429 (trang site + quota_notice)
   ├─ kết quả cuối vẫn quá cap   → 403 (trang site + quota_notice)
+  ├─ re-check used_today trước khi mở upstream → 429 nếu request song song vừa dùng hết
   ├─ streaming.upstream_body()  → DownloaderError / RequestException → 400
-  ├─ record_download()          chỉ sau khi upstream mở thành công
+  ├─ transaction.atomic(): khóa row user + re-check quota + record_download(..., is_video=...)
   └─ attachment_response()      → 200, stream chunk 1MB
 ```
 
 **Server giữ URL upstream.** `requests.get()` mở stream tới CDN, server đọc rồi ghi lại từng chunk xuống client — URL của CDN **không bao giờ tới browser**. Đây là điều làm cho quality gate có ý nghĩa: ẩn các row trong trang chỉ là ẩn UI, còn gate thật là ở view; nếu client tự dựng `?format_id=...` của 4K thì server vẫn từ chối (403).
 
-`YtDlpService.resolve_download_stream()` gọi lại `extract_media()` (yt-dlp chạy lần hai cho cùng URL) và trả `{stream_url, filename, ext, title, height, quality, is_video}`. View gate trên `height`/`is_video`, rồi mới stream. `format_id` rỗng = "bản tốt nhất"; `format_id` khác rỗng mà không khớp format nào là **lỗi 400**, không bao giờ fallback (nếu fallback, người dùng có thể xin một format bị khoá và nhận format khác).
+`YtDlpService.resolve_download_stream()` gọi `extract_media()` đúng **một lần** (khi `format_id` rỗng và user có cap, view truyền thẳng `max_height=quota.max_height` để chọn bản cao nhất trong cap ngay trong một lần chạy `yt-dlp`, không gọi lại lần hai) và trả `{stream_url, filename, ext, title, height, quality, is_video}`. View gate trên `height`/`is_video`, rồi mới stream. `format_id` rỗng = "bản tốt nhất"; `format_id` khác rỗng mà không khớp format nào là **lỗi 400**, không bao giờ fallback (nếu fallback, người dùng có thể xin một format bị khoá và nhận format khác). Nếu bước ghi nhận sau `upstream_body()` gặp lỗi, server đóng `upstream` ngay trước khi ném lỗi.
 
 Tên file do `streaming.content_disposition()` dựng, theo cặp RFC 6266:
 
@@ -234,14 +234,14 @@ Chi tiết transport (`apps/downloader/streaming.py`):
 
 - `CHUNK_SIZE = 1 MiB` — mỗi `iter_content()` đọc 1 MB.
 - `TIMEOUT = (10, 60)` — connect 10s, read 60s.
-- `upstream_body()` biến **mọi** lỗi transport của riêng bước `requests.get()` (timeout kết nối, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên các lỗi đó không bao giờ nổi lên thành 500.
+- `upstream_body()` gửi `Accept-Encoding: identity` để CDN không nén gzip làm lệch `Content-Length`, và biến **mọi** lỗi transport của riêng bước `requests.get()` (timeout kết nối, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên các lỗi đó không bao giờ nổi lên thành 500.
 - Read timeout **giữa** `iter_content()` thì không thể thành 400: header đã gửi đi rồi. Client nhận một response 200 bị cắt ngang (đúng như mọi proxy stream khác); `_chunks()` vẫn đóng upstream trong `finally`.
 - `_chunks()` đóng upstream trong `finally`, nên response được close ở **mọi** nhánh thoát, kể cả khi client ngắt giữa stream (Django đóng generator).
-- `Content-Length` và `Content-Type` được copy từ upstream khi có.
+- `Content-Length` được copy từ upstream khi có; `Content-Type` dùng `response.headers.get("Content-Type") or "application/octet-stream"`.
 
-**403/429 không phải plain text:** hai nhánh này render **chính trang site** (`downloader/site.html`) với `quota_notice` trong context — cùng template, không có bảng kết quả, và **không gọi yt-dlp lần hai**. 400/404 vẫn là body text thuần (message) — `HttpResponseBadRequest` chỉ set body + status, không render template.
+**403/429 không phải plain text:** hai nhánh này render **chính trang site** (`downloader/site.html`) với `quota_notice` trong context — cùng template, không có bảng kết quả, và **không gọi yt-dlp lần hai**. Link Login/Logout và `#vip-upsell` dùng `auth_next` trỏ về trang site kèm `?url=...` chứ không trỏ lại `/download/`. 400/404 vẫn là body text thuần (message) — `HttpResponseBadRequest` chỉ set body + status, không render template.
 
-**Đánh đổi đã chấp nhận:** stream qua server tốn băng thông và RAM của server, và một file 4K có thể vượt `--timeout 120` của Gunicorn (2 worker) — điều mà redirect cũ tránh được. Đó là cái giá để quality gate có hiệu lực và để trả file với tên thật. Ngoài ra vẫn không cần `ffmpeg` để mux, vì URL trả về là stream đã có sẵn.
+**Đánh đổi đã chấp nhận:** stream qua server tốn băng thông và giữ worker slot của server (RAM giữ phẳng nhờ chunk 1 MB), và một file 4K có thể vượt `--timeout 120` của Gunicorn (2 worker) — điều mà redirect cũ tránh được. Đó là cái giá để quality gate có hiệu lực và để trả file với tên thật. Ngoài ra vẫn không cần `ffmpeg` để mux, vì URL trả về là stream đã có sẵn.
 
 Link "Download" trong `templates/downloader/site.html` trỏ đúng `/{{ site_key }}/download/?url=...&format_id=...` cho cả format video/audio; link của **track trong playlist** cố ý **không** mang `format_id` — server chọn bản cao nhất trong cap thay vì từ chối.
 
@@ -289,8 +289,8 @@ VIP giờ là **cơ chế thật**, không còn là badge:
 
 - **`QuotaService.for_request()` là nguồn sự thật duy nhất.** Nó trả `DownloadQuota(max_height, remaining, is_vip, unlimited_playlist)`; view, `QualityGate` và template đều chỉ đọc named tuple đó. Hằng số: `GUEST_MAX_HEIGHT = 720`, `FREE_MAX_HEIGHT = 1080`, `VIP_MAX_HEIGHT = 1_000_000`, `DAILY_FREE_VIDEO_LIMIT = 5`.
 - **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
-- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video**, không phải khi xem trang. Audio không tiêu lượt VIP.
-- **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view.
+- **VIP one-time:** `consume_one_time()` (cập nhật atomic bằng `F("downloads_used") + 1`) được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Audio không tiêu lượt VIP.
+- **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view. Video `height <= 0` (không có `bitrate`) bị khoá với mọi tier có cap và chỉ mở cho VIP, đồng bộ với fail-closed ở view; audio (`bitrate` không kèm `height`) luôn mở.
 - **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện phải gán thủ công, chưa phải luồng thanh toán.
 
 ---
@@ -307,6 +307,6 @@ Lỗi ở downloader **không** đi qua handler: view tự trả response. 400 (
 
 ## 10. Test
 
-135 test, chia: `apps/downloader/tests.py` 104, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
+150 test, chia: `apps/downloader/tests.py` 119, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
 Tất cả chạy trên SQLite in-memory (`if "test" in sys.argv → NAME=":memory:"`), nên test không bao giờ chạm Postgres/Supabase.
 yt-dlp được mock bằng `unittest.mock.patch` — test **không** gọi mạng.

@@ -226,7 +226,7 @@
         .dl-link:hover { background: var(--accent); color: #fff; text-decoration: none; }
 
         /* Locked formats & quota */
-        .format-row.locked td { opacity: .45; }
+        .format-row.locked td:not(:last-child) { opacity: .45; }
         .lock-badge {
             display: inline-block;
             font-size: .75rem; letter-spacing: 0.05em; text-transform: uppercase;
@@ -235,7 +235,7 @@
             text-decoration: none;
         }
         .lock-badge:hover { background: var(--accent); color: #fff; text-decoration: none; }
-        .quota-note { font-size: .85rem; opacity: .8; }
+        .quota-note { font-size: .85rem; opacity: .8; margin-bottom: 0.5rem; }
 
         /* Content Sections */
         .content-section {
@@ -377,10 +377,10 @@
                 <div class="user-badge">
                     <span class="username">{{ request.user.username }}</span>
                     {% if is_vip %}<span class="vip-tag">VIP</span>{% endif %}
-                    <a href="/logout/?next={{ request.path }}" class="logout-link">Logout</a>
+                    <a href="/logout/?next={{ auth_next|urlencode }}" class="logout-link">Logout</a>
                 </div>
                 {% else %}
-                <a href="/login/?next={{ request.path }}" class="auth-link">Login</a>
+                <a href="/login/?next={{ auth_next|urlencode }}" class="auth-link">Login</a>
                 {% endif %}
             </div>
         </div>
@@ -455,12 +455,12 @@
                                 <td>
                                     {% if fmt.locked %}
                                     <a class="lock-badge"
-                                       href="{% if fmt.unlock_reason == 'vip' and vip_upsell %}#vip-upsell{% else %}/login/?next={{ request.get_full_path|urlencode }}{% endif %}"
+                                       href="{% if fmt.unlock_reason == 'vip' and vip_upsell %}#vip-upsell{% else %}/login/?next={{ auth_next|urlencode }}{% endif %}"
                                        rel="nofollow">
                                         {% if fmt.unlock_reason == 'vip' %}VIP{% else %}{% if lang == 'vi' %}Đăng nhập{% else %}Login{% endif %}{% endif %}
                                     </a>
                                     {% else %}
-                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id|urlencode }}"
                                        class="dl-link" rel="nofollow">
                                         {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
                                     </a>
@@ -492,7 +492,7 @@
                                 <td>{{ fmt.ext }}</td>
                                 <td>{{ fmt.filesize_display }}</td>
                                 <td>
-                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id|urlencode }}"
                                        class="dl-link" rel="nofollow">
                                         {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
                                     </a>
@@ -517,7 +517,7 @@
                         {% endif %}
                     </p>
                     <div class="plans">
-                        <a class="plan" href="/login/?next={{ request.path }}">
+                        <a class="plan" href="/login/?next={{ auth_next|urlencode }}">
                             {% if lang == 'vi' %}Nâng cấp VIP{% else %}Upgrade to VIP{% endif %}
                         </a>
                     </div>
@@ -590,7 +590,7 @@
                         {% endif %}
                     </p>
                     <div class="plans">
-                        <a class="plan" href="/login/?next={{ request.path }}">
+                        <a class="plan" href="/login/?next={{ auth_next|urlencode }}">
                             {{ remaining_tracks }}+
                             {% if lang == 'vi' %}bài còn lại{% else %}more tracks{% endif %}
                         </a>

@@ -21,6 +21,7 @@ from typing import Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
+from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import VipPlan
@@ -82,26 +83,39 @@ class QuotaService:
         return DownloadQuota(cls.GUEST_MAX_HEIGHT, None, False, False)
 
     @classmethod
-    def record_download(cls, user, site_key: str, height: int, quality: str) -> None:
+    def record_download(
+        cls,
+        user,
+        site_key: str,
+        height: int,
+        quality: str,
+        *,
+        is_video: bool | None = None,
+    ) -> None:
         """Write the analytics row, then spend a one-time VIP pass for a video.
 
         A one-time pass unlocks *one video download*, not a viewing session, so
-        consumption belongs here rather than in the page view. Audio
-        (``height == 0``) never spends it — matching how audio never counts
-        against the daily allowance.
+        consumption belongs here rather than in the page view. Audio never
+        spends it — matching how audio never counts against the daily allowance.
+        ``is_video`` defaults from ``height > 0`` for callers without a resolved
+        stream dict; passing ``is_video=True`` ensures height-less videos still
+        consume a one-time VIP pass.
         """
-        DownloadRecord.objects.create(
-            user=user if user is not None and user.is_authenticated else None,
-            site_key=site_key,
-            height=height,
-            quality=quality,
-        )
+        authed_user = user if user is not None and user.is_authenticated else None
+        counts_as_video = (height > 0) if is_video is None else is_video
 
-        if height <= 0 or user is None or not user.is_authenticated:
-            return
-        vip = getattr(user, "vip", None)
-        if vip is not None and vip.plan == VipPlan.ONE_TIME and vip.is_vip_active:
-            vip.consume_one_time()
+        with transaction.atomic():
+            DownloadRecord.objects.create(
+                user=authed_user,
+                site_key=site_key,
+                height=height,
+                quality=quality,
+            )
+
+            if counts_as_video and authed_user is not None:
+                vip = getattr(authed_user, "vip", None)
+                if vip is not None and vip.plan == VipPlan.ONE_TIME and vip.is_vip_active:
+                    vip.consume_one_time()
 
     @classmethod
     def used_today(cls, user) -> int:
@@ -124,8 +138,9 @@ class QualityGate:
 
     ``mark`` only sees the quota, so the reason for a lock is derived from the
     tier: the guest cap means "login", any other cap means "vip". Audio rows
-    carry no ``height`` and are therefore never locked; a ``height`` of 0
-    (unknown) is treated as unlocked.
+    carry ``bitrate`` with no ``height`` and are never locked; video rows with
+    unknown height (``height <= 0``) fail closed for capped tiers and remain
+    unlocked only when ``max_height >= QuotaService.VIP_MAX_HEIGHT``.
     """
 
     @staticmethod
@@ -135,8 +150,15 @@ class QualityGate:
         for fmt in formats:
             entry = dict(fmt)
             height = entry.get("height") or 0
-            entry["locked"] = bool(height) and height > quota.max_height
-            entry["unlock_reason"] = reason if entry["locked"] else ""
+            is_audio = "bitrate" in entry and not entry.get("height")
+            if is_audio:
+                locked = False
+            elif height <= 0:
+                locked = quota.max_height < QuotaService.VIP_MAX_HEIGHT
+            else:
+                locked = height > quota.max_height
+            entry["locked"] = locked
+            entry["unlock_reason"] = reason if locked else ""
             marked.append(entry)
         return marked
 
@@ -302,7 +324,12 @@ class FormatClassifier:
         ext = (fmt.get("ext") or "mp4").lower()
         vcodec = fmt.get("vcodec") or "none"
         acodec = fmt.get("acodec") or "none"
-        height = fmt.get("height") or 0
+        width = fmt.get("width") or 0
+        raw_height = fmt.get("height") or 0
+        effective_height = (
+            min(width, raw_height) if width > 0 and raw_height > 0 else raw_height
+        )
+        height = int(effective_height or 0)
         abr = fmt.get("abr") or fmt.get("tbr") or 0
         size_bytes = fmt.get("filesize") or fmt.get("filesize_approx")
         note = str(fmt.get("format_note") or "").lower()

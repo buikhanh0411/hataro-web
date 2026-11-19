@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models import F
 from django.contrib.auth.models import User
 from django.utils import timezone
 
@@ -62,7 +63,10 @@ class VipSubscription(models.Model):
         return False
 
     def consume_one_time(self):
-        """Mark a one-time VIP download as used."""
-        if self.plan == VipPlan.ONE_TIME:
-            self.downloads_used += 1
-            self.save(update_fields=["downloads_used", "updated_at"])
+        """Atomically mark a one-time VIP download as used."""
+        if self.plan == VipPlan.ONE_TIME and self.pk is not None:
+            VipSubscription.objects.filter(pk=self.pk, plan=VipPlan.ONE_TIME).update(
+                downloads_used=F("downloads_used") + 1,
+                updated_at=timezone.now(),
+            )
+            self.refresh_from_db(fields=["downloads_used", "updated_at"])

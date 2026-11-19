@@ -8,7 +8,10 @@ Responsibilities are split cleanly:
   - Each view function  → one clear flow: resolve → validate → act → respond
 """
 import json
+from urllib.parse import urlencode
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.http import (
     HttpRequest,
     HttpResponse,
@@ -151,7 +154,13 @@ def _site_context(
     # The form must post back to the *site page*, not to whatever route rendered
     # it — the refusal page lives at /<site_key>/download/, where an empty action
     # would submit straight into the download endpoint again.
-    search_action = urls.site_path(lang)
+    site_page = urls.site_path(lang)
+    search_action = site_page
+    auth_next = (
+        f"{site_page}?{urlencode({'url': submitted_url})}"
+        if submitted_url
+        else site_page
+    )
 
     # The VIP upsell serves two audiences: a truncated playlist preview, and a
     # video page where a signed-in free user can see a locked format. A guest is
@@ -171,6 +180,7 @@ def _site_context(
         "site_key": site_key,
         "canonical": canonical,
         "search_action": search_action,
+        "auth_next": auth_next,
         "hreflangs": urls.hreflangs(),
         "json_ld_json": json.dumps(
             build_site_json_ld(site_key, lang, canonical), ensure_ascii=False
@@ -267,18 +277,26 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
 
     # 3. Decide the tier before extraction (extraction is the expensive step)
     quota = QuotaService.for_request(request)
+    cap = None if quota.max_height >= QuotaService.VIP_MAX_HEIGHT else quota.max_height
 
-    # 4. Resolve the stream. Playlist track links carry no format_id, so the
-    #    default best stream may exceed the cap — degrade it instead of refusing,
-    #    or the advertised free-playlist preview would break. If even the
-    #    degraded pick cannot stay under the cap the resolver fails closed.
+    # 4. Resolve the stream in a single yt-dlp extraction. Playlist track links
+    #    carry no format_id, so pass the tier cap directly to pick the best
+    #    allowed format (or fail closed with QualityLockedError).
     try:
-        result = YtDlpService.resolve_download_stream(raw_url, site_key, format_id)
-        if not format_id and result["is_video"] and _is_over_cap(result, quota.max_height):
-            result = YtDlpService.resolve_download_stream(
-                raw_url, site_key, format_id, max_height=quota.max_height
-            )
+        result = YtDlpService.resolve_download_stream(
+            raw_url,
+            site_key,
+            format_id,
+            max_height=cap if not format_id else None,
+        )
     except QualityLockedError:
+        # Daily quota exhaustion takes precedence over quality lock (429 before
+        # 403); QualityLockedError only fires when video formats exist.
+        if quota.remaining is not None and quota.remaining <= 0:
+            return _render_site(
+                request, site_key, "en", status=429, quota=quota,
+                submitted_url=raw_url, quota_notice=_daily_limit_message(),
+            )
         return _render_site(
             request, site_key, "en", status=403, quota=quota,
             submitted_url=raw_url, quota_notice=_quality_message(request),
@@ -296,13 +314,24 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
         )
 
     # 6. The cap is a hard gate, checked on the *final* result. An explicit
-    #    format above the cap is a refusal rather than a degradation; on the
-    #    empty-id path reaching here means degradation could not help either.
-    #    A video with an unknown height counts as over-cap (fail closed).
+    #    format above the cap is a refusal rather than a degradation. A video
+    #    with an unknown height counts as over-cap (fail closed).
     if result["is_video"] and _is_over_cap(result, quota.max_height):
         return _render_site(
             request, site_key, "en", status=403, quota=quota,
             submitted_url=raw_url, quota_notice=_quality_message(request),
+        )
+
+    # Re-verify quota right before opening upstream (extraction takes seconds).
+    if (
+        result["is_video"]
+        and not quota.is_vip
+        and request.user.is_authenticated
+        and QuotaService.used_today(request.user) >= QuotaService.DAILY_FREE_VIDEO_LIMIT
+    ):
+        return _render_site(
+            request, site_key, "en", status=429, quota=quota,
+            submitted_url=raw_url, quota_notice=_daily_limit_message(),
         )
 
     # 7. Open upstream — a failure here must not count as a download
@@ -311,13 +340,45 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     except DownloaderError as exc:
         return HttpResponseBadRequest(str(exc))
 
-    # 8. Only a successful open is recorded
-    QuotaService.record_download(
-        request.user, site_key, result["height"], result["quality"]
-    )
+    # 8. Only a successful open is recorded; close upstream on DB error or race
+    user_model = get_user_model()
+    exhausted = False
+    try:
+        with transaction.atomic():
+            if result["is_video"] and not quota.is_vip and request.user.is_authenticated:
+                list(
+                    user_model.objects.select_for_update()
+                    .filter(pk=request.user.pk)
+                    .values_list("pk", flat=True)
+                )
+                if QuotaService.used_today(request.user) >= QuotaService.DAILY_FREE_VIDEO_LIMIT:
+                    exhausted = True
+
+            if not exhausted:
+                QuotaService.record_download(
+                    request.user,
+                    site_key,
+                    result["height"],
+                    result["quality"],
+                    is_video=result["is_video"],
+                )
+    except Exception:
+        upstream.close()
+        raise
+
+    if exhausted:
+        upstream.close()
+        return _render_site(
+            request, site_key, "en", status=429, quota=quota,
+            submitted_url=raw_url, quota_notice=_daily_limit_message(),
+        )
 
     # 9. Relay it
-    return streaming.attachment_response(upstream, result["filename"])
+    try:
+        return streaming.attachment_response(upstream, result["filename"])
+    except Exception:
+        upstream.close()
+        raise
 
 
 def downloader_sitemap_view(request: HttpRequest, site_key: str = "") -> HttpResponse:

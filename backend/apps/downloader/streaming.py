@@ -32,7 +32,11 @@ def upstream_body(stream_url: str, referer: str = ""):
     answer 400. A CDN timeout must never surface as a 500. The response is
     closed before an error escapes so no socket leaks on the failure path.
     """
-    headers = {"User-Agent": USER_AGENT, **({"Referer": referer} if referer else {})}
+    headers = {
+        "User-Agent": USER_AGENT,
+        "Accept-Encoding": "identity",
+        **({"Referer": referer} if referer else {}),
+    }
     try:
         response = requests.get(
             stream_url, headers=headers, stream=True, timeout=TIMEOUT
@@ -56,9 +60,10 @@ def attachment_response(response, filename: str) -> StreamingHttpResponse:
     The upstream is closed when the chunk iterator ends, which also covers a
     client that disconnects mid-stream — Django closes the generator then.
     """
+    content_type = response.headers.get("Content-Type") or "application/octet-stream"
     stream = StreamingHttpResponse(
         _chunks(response),
-        content_type=response.headers.get("Content-Type", "application/octet-stream"),
+        content_type=content_type,
     )
     stream["Content-Disposition"] = content_disposition(filename)
     content_length = response.headers.get("Content-Length")

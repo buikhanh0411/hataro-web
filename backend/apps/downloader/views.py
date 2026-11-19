@@ -32,7 +32,14 @@ FREE_PLAYLIST_LIMIT = 5
 #: Messages for the download gate, one per tier.
 LOGIN_REQUIRED_MESSAGE = "Sign in to download up to 1080p."
 VIP_REQUIRED_MESSAGE = "This quality requires VIP."
-DAILY_LIMIT_MESSAGE = "Daily limit reached. Your 5 downloads reset at 00:00 UTC."
+
+
+def _daily_limit_message() -> str:
+    """The 429 body, derived from the quota constant so the copy cannot drift."""
+    return (
+        f"Daily limit reached. Your {QuotaService.DAILY_FREE_VIDEO_LIMIT} downloads "
+        "reset at 00:00 UTC."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -118,6 +125,75 @@ class _SiteUrlBuilder:
         return base + self._site_path("en"), base + self._site_path("vi")
 
 
+def _site_context(
+    request: HttpRequest,
+    site_key: str,
+    lang: str,
+    *,
+    quota=None,
+    media=None,
+    playlist=None,
+    error_message=None,
+    submitted_url="",
+    quota_notice=None,
+) -> dict:
+    """Build the template context. Single owner of the page's variables.
+
+    ``quota`` is accepted so a caller that already decided the tier does not
+    read it twice; when omitted it is decided here.
+    """
+    if quota is None:
+        quota = QuotaService.for_request(request)
+    seo = get_site_seo(site_key, lang)
+    urls = _SiteUrlBuilder(request, site_key)
+    canonical = urls.canonical(lang)
+
+    # The VIP upsell serves two audiences: a truncated playlist preview, and a
+    # video page where a signed-in free user can see a locked format. A guest is
+    # excluded — their locked rows already point at /login/.
+    vip_upsell = bool(
+        (playlist and playlist["is_truncated"])
+        or (
+            media
+            and not quota.is_vip
+            and request.user.is_authenticated
+            and any(fmt.get("locked") for fmt in media["video_formats"])
+        )
+    )
+    return {
+        "seo": seo,
+        "lang": lang,
+        "site_key": site_key,
+        "canonical": canonical,
+        "hreflangs": urls.hreflangs(),
+        "json_ld_json": json.dumps(
+            build_site_json_ld(site_key, lang, canonical), ensure_ascii=False
+        ),
+        "media": media,
+        "playlist": playlist,
+        "free_playlist_limit": FREE_PLAYLIST_LIMIT,
+        "daily_limit": QuotaService.DAILY_FREE_VIDEO_LIMIT,
+        "vip_upsell": vip_upsell,
+        "remaining_tracks": (
+            playlist["total_count"] - playlist["fetched_count"] if playlist else 0
+        ),
+        "error_message": error_message,
+        "submitted_url": submitted_url,
+        "quota_notice": quota_notice,
+        "is_vip": quota.is_vip,
+        "max_height": quota.max_height,
+        "remaining": quota.remaining,
+        "unlimited_playlist": quota.unlimited_playlist,
+    }
+
+
+def _render_site(request: HttpRequest, site_key: str, lang: str, status=200, **overrides) -> HttpResponse:
+    """Render the site page from a context — shared by the page and its refusals."""
+    context = _site_context(request, site_key, lang, **overrides)
+    html = render_to_string("downloader/site.html", context, request=request)
+    return HttpResponse(html, status=status)
+
+
 # ---------------------------------------------------------------------------
 # Views — each has one clear flow
 # ---------------------------------------------------------------------------
@@ -130,17 +206,10 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
     if site_key not in SITE_KEYS:
         return HttpResponse("Not Found", status=404)
 
-    # 2. Build SEO data
-    seo = get_site_seo(site_key, lang)
-    urls = _SiteUrlBuilder(request, site_key)
-    canonical = urls.canonical(lang)
-    hreflangs = urls.hreflangs()
-    json_ld_list = build_site_json_ld(site_key, lang, canonical)
-
-    # 3. Decide the tier once — every branch below reads the same quota
+    # 2. Decide the tier once — every branch below reads the same quota
     quota = QuotaService.for_request(request)
 
-    # 4. Extract media (if URL submitted)
+    # 3. Extract media (if URL submitted)
     media = None
     playlist = None
     error_message = None
@@ -159,43 +228,17 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         except DownloaderError as exc:
             error_message = str(exc)
 
-    # 5. Render
-    # The VIP upsell serves two audiences: a truncated playlist preview, and a
-    # video page where a signed-in free user can see a locked format. A guest is
-    # excluded — their locked rows already point at /login/.
-    vip_upsell = bool(
-        (playlist and playlist["is_truncated"])
-        or (
-            media
-            and not quota.is_vip
-            and request.user.is_authenticated
-            and any(fmt.get("locked") for fmt in media["video_formats"])
-        )
+    # 4. Render
+    return _render_site(
+        request,
+        site_key,
+        lang,
+        quota=quota,
+        media=media,
+        playlist=playlist,
+        error_message=error_message,
+        submitted_url=submitted_url,
     )
-    context = {
-        "seo": seo,
-        "lang": lang,
-        "site_key": site_key,
-        "canonical": canonical,
-        "hreflangs": hreflangs,
-        "json_ld_json": json.dumps(json_ld_list, ensure_ascii=False),
-        "media": media,
-        "playlist": playlist,
-        "free_playlist_limit": FREE_PLAYLIST_LIMIT,
-        "daily_limit": QuotaService.DAILY_FREE_VIDEO_LIMIT,
-        "vip_upsell": vip_upsell,
-        "remaining_tracks": (
-            playlist["total_count"] - playlist["fetched_count"] if playlist else 0
-        ),
-        "error_message": error_message,
-        "submitted_url": submitted_url,
-        "is_vip": quota.is_vip,
-        "max_height": quota.max_height,
-        "remaining": quota.remaining,
-        "unlimited_playlist": quota.unlimited_playlist,
-    }
-    html = render_to_string("downloader/site.html", context, request=request)
-    return HttpResponse(html)
 
 
 def downloader_download_view(request: HttpRequest, site_key: str = ""):
@@ -230,7 +273,10 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
                 raw_url, site_key, format_id, max_height=quota.max_height
             )
     except QualityLockedError:
-        return HttpResponse(_quality_message(request), status=403)
+        return _render_site(
+            request, site_key, "en", status=403, quota=quota,
+            submitted_url=raw_url, quota_notice=_quality_message(request),
+        )
     except DownloaderError as exc:
         return HttpResponseBadRequest(str(exc))
 
@@ -238,14 +284,20 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     #    video with an unknown height still consumes quota; genuine audio (which
     #    records height 0) is never blocked.
     if result["is_video"] and quota.remaining is not None and quota.remaining <= 0:
-        return HttpResponse(DAILY_LIMIT_MESSAGE, status=429)
+        return _render_site(
+            request, site_key, "en", status=429, quota=quota,
+            submitted_url=raw_url, quota_notice=_daily_limit_message(),
+        )
 
     # 6. The cap is a hard gate, checked on the *final* result. An explicit
     #    format above the cap is a refusal rather than a degradation; on the
     #    empty-id path reaching here means degradation could not help either.
     #    A video with an unknown height counts as over-cap (fail closed).
     if result["is_video"] and _is_over_cap(result, quota.max_height):
-        return HttpResponse(_quality_message(request), status=403)
+        return _render_site(
+            request, site_key, "en", status=403, quota=quota,
+            submitted_url=raw_url, quota_notice=_quality_message(request),
+        )
 
     # 7. Open upstream — a failure here must not count as a download
     try:

@@ -1505,3 +1505,87 @@ class SiteBrandingTests(TestCase):
         self.assertIn('href="/static/img/favicon.ico"', html)
         self.assertNotIn('img/logo.jpg" type="image/jpeg"', html)
 
+
+class DownloadRefusalPageTests(TestCase):
+    URL = "https://www.youtube.com/watch?v=abc"
+
+    def _resolved(self, height=1080, quality="1080p Full HD", is_video=True):
+        return {"stream_url": "https://cdn.example.com/u.mp4", "filename": "f.mp4",
+                "ext": "mp4", "title": "t", "height": height, "quality": quality,
+                "is_video": is_video}
+
+    def _exhaust(self, user):
+        for _ in range(5):
+            DownloadRecord.objects.create(
+                user=user, site_key="y2mate", height=1080, quality="1080p Full HD"
+            )
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_quota_refusal_renders_the_site_page_with_a_notice(self, mock_resolve):
+        user = User.objects.create_user(username="free11", password="password123")
+        self.client.force_login(user)
+        self._exhaust(user)
+        mock_resolve.return_value = self._resolved()
+
+        with patch("apps.downloader.views.YtDlpService.extract_media") as mock_extract:
+            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
+
+        # The refusal path must stay cheap: no second yt-dlp call, and no re-show
+        # of the results the user was just refused.
+        mock_extract.assert_not_called()
+        self.assertEqual(resp.status_code, 429)
+        html = resp.content.decode()
+        self.assertIn("download limit", html.lower())
+        self.assertIn("00:00 UTC", html)
+        # The notice itself, not just some other copy on the page
+        self.assertIn("Daily limit reached. Your 5 downloads reset at 00:00 UTC.", html)
+        self.assertNotIn('class="results"', html)
+        self.assertEqual(DownloadRecord.objects.count(), 5)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_quota_refusal_page_is_a_real_page_not_a_bare_body(self, mock_resolve):
+        user = User.objects.create_user(username="free12", password="password123")
+        self.client.force_login(user)
+        self._exhaust(user)
+        mock_resolve.return_value = self._resolved()
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "137"})
+
+        self.assertEqual(resp["Content-Type"], "text/html; charset=utf-8")
+        html = resp.content.decode()
+        # Navigation and the search form come from the site template, not the refusal string
+        self.assertIn("<html", html)
+        self.assertIn('class="search-form"', html)
+        self.assertIn('name="url"', html)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_quality_refusal_renders_the_site_page_with_a_notice(self, mock_resolve):
+        """A guest asking for 4K gets the page + an upsell notice, not a bare line of text."""
+        mock_resolve.return_value = self._resolved(height=2160, quality="4K UHD")
+
+        with patch("apps.downloader.views.YtDlpService.extract_media") as mock_extract:
+            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
+
+        mock_extract.assert_not_called()
+        self.assertEqual(resp.status_code, 403)
+        html = resp.content.decode()
+        self.assertIn("<html", html)
+        self.assertNotIn('class="results"', html)
+        self.assertIn("Sign in to download up to 1080p.", html)
+        self.assertEqual(DownloadRecord.objects.count(), 0)
+
+    def test_daily_limit_message_follows_the_constant(self):
+        from apps.downloader.views import _daily_limit_message
+
+        with patch.object(QuotaService, "DAILY_FREE_VIDEO_LIMIT", 7):
+            message = _daily_limit_message()
+
+        self.assertIn("7", message)
+        self.assertNotIn(" 5 ", message)
+        self.assertIn("00:00 UTC", message)
+
+    def test_record_is_registered_in_admin(self):
+        from django.contrib import admin
+
+        self.assertIn(DownloadRecord, admin.site._registry)
+

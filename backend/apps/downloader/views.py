@@ -55,11 +55,22 @@ def _quality_message(request: HttpRequest) -> str:
 
 
 def _is_over_cap(result: dict, max_height: int) -> bool:
-    """Whether a resolved video exceeds the cap. Unknown height counts as over.
+    """Whether a resolved video exceeds ``max_height``.
+
+    A known height is a plain comparison. An unknown height (0/missing) can only
+    be "over" a *finite* cap — R9 fails closed at the capped tiers, but an
+    unlimited tier accepts it, because nothing unknown can exceed infinity.
+    Treating it as over-cap for VIP would refuse a stream the tier allows and
+    upsell a pass the user already has.
 
     Audio never reaches this check — callers gate it on ``result["is_video"]``.
     """
-    return not 0 < result["height"] <= max_height
+    height = result["height"]
+    if height > max_height:
+        return True
+    if height <= 0:
+        return max_height < QuotaService.VIP_MAX_HEIGHT
+    return False
 
 
 class _SiteUrlBuilder:

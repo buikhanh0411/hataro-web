@@ -673,6 +673,24 @@ class StreamingTransportTests(TestCase):
         self.assertNotIn('filename=".mp4"', header)
         header.encode("latin-1")
 
+    def test_quotes_and_newlines_cannot_break_out_of_the_filename(self):
+        """A name with ``"``/CR/LF must not inject header syntax (or a second header)."""
+        upstream = MagicMock()
+        upstream.headers = {}
+        upstream.iter_content.return_value = iter([])
+
+        resp = streaming.attachment_response(upstream, 'a"b\r\nc')
+        header = resp["Content-Disposition"]
+
+        # The quoted fallback must be a single token: no quote, CR, or LF inside.
+        fallback = header.split('filename="', 1)[1].split('";', 1)[0]
+        self.assertNotIn('"', fallback)
+        self.assertNotIn("\r", fallback)
+        self.assertNotIn("\n", fallback)
+        self.assertNotIn("\r", header)
+        self.assertNotIn("\n", header)
+        header.encode("latin-1")
+
 
 class DownloadEndpointGateTests(TestCase):
     URL = "https://www.youtube.com/watch?v=abc123xyz"
@@ -799,6 +817,24 @@ class DownloadEndpointGateTests(TestCase):
 
         self.assertEqual(resp.status_code, 403)
         self.assertEqual(DownloadRecord.objects.count(), 0)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_unknown_height_video_streams_for_an_unlimited_tier(self, mock_resolve):
+        """An unknown height cannot exceed VIP's unlimited cap — don't upsell VIP to VIP."""
+        user = User.objects.create_user(username="vip_unknown", password="password123")
+        VipSubscription.objects.create(
+            user=user, plan=VipPlan.MONTHLY, expires_at=timezone.now() + timedelta(days=30)
+        )
+        self.client.force_login(user)
+        mock_resolve.return_value = self._resolved(
+            height=0, quality="HD MP4", is_video=True
+        )
+
+        with self._open_ok():
+            resp = self.client.get("/y2mate/download/", {"url": self.URL})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(DownloadRecord.objects.count(), 1)
 
     @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
     def test_exhausted_quota_blocks_a_height_less_video(self, mock_resolve):

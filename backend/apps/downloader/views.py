@@ -98,7 +98,7 @@ class _SiteUrlBuilder:
     def _base(self) -> str:
         return f"{self._scheme}://{self._host}"
 
-    def _site_path(self, lang: str) -> str:
+    def site_path(self, lang: str) -> str:
         """Return the path portion for EN or VI."""
         if self._is_subdomain:
             return "/vi/" if lang == "vi" else "/"
@@ -107,12 +107,12 @@ class _SiteUrlBuilder:
         return f"/{self._site_key}/"
 
     def canonical(self, lang: str) -> str:
-        return self._base() + self._site_path(lang)
+        return self._base() + self.site_path(lang)
 
     def hreflangs(self) -> list[dict[str, str]]:
         base = self._base()
-        en = base + self._site_path("en")
-        vi = base + self._site_path("vi")
+        en = base + self.site_path("en")
+        vi = base + self.site_path("vi")
         return [
             {"lang": "en", "url": en},
             {"lang": "vi", "url": vi},
@@ -122,7 +122,7 @@ class _SiteUrlBuilder:
     def sitemap_pair(self) -> tuple[str, str]:
         """Return (en_url, vi_url) for sitemap XML."""
         base = self._base()
-        return base + self._site_path("en"), base + self._site_path("vi")
+        return base + self.site_path("en"), base + self.site_path("vi")
 
 
 def _site_context(
@@ -151,7 +151,7 @@ def _site_context(
     # The form must post back to the *site page*, not to whatever route rendered
     # it — the refusal page lives at /<site_key>/download/, where an empty action
     # would submit straight into the download endpoint again.
-    search_action = urls._site_path(lang)
+    search_action = urls.site_path(lang)
 
     # The VIP upsell serves two audiences: a truncated playlist preview, and a
     # video page where a signed-in free user can see a locked format. A guest is

@@ -21,8 +21,9 @@ Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, 
 - **Portfolio** — home page, tool catalogue, tool detail pages with specs / changelogs / comments, about page, light–dark theme toggle.
 - **Three SEO downloader sites** — per-site `<title>`, meta description, keywords, canonical, `hreflang` (en / vi / x-default), OpenGraph, and JSON-LD (`WebApplication` + `HowTo` + `FAQPage`).
 - **Multi-site routing** — one Django app serves all four properties. A middleware maps the `Host` subdomain to the right site and rewrites the path.
-- **yt-dlp extraction engine** — lists real available formats (video resolution, audio bitrate, file size) and resolves a direct stream on download.
-- **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. *(feature in progress)*
+- **yt-dlp extraction engine** — lists real available formats (video resolution, audio bitrate, file size), then streams the chosen stream through the server on download (not a redirect) with a real filename in `Content-Disposition`.
+- **Quality tiers** — guests get 720p unlimited, signed-in free users 1080p with 5 video downloads per UTC day, VIP 4K unlimited. Audio is never capped and never counted. The gate is enforced server-side, so asking the endpoint for a locked `format_id` is a 403.
+- **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. Track links carry no `format_id`, so the server degrades them to the highest quality the tier allows.
 - **Accounts** — server-rendered login / register / logout on Django sessions, plus a DRF + JWT API under `/api/`.
 - **Bilingual** — English first, Vietnamese under `/vi/`.
 
@@ -82,7 +83,9 @@ backend/
   config/                  settings, root urls, wsgi
   apps/
     downloader/            the three downloader sites
-      services.py          URLValidator · FormatClassifier · YtDlpService
+      services.py          URLValidator · FormatClassifier · YtDlpService · QuotaService
+      streaming.py         upstream fetch + chunked relay + Content-Disposition
+      models.py            DownloadRecord (the daily quota ledger)
       seo_catalog.py       per-site SEO copy (EN/VI) + JSON-LD builder
       middleware.py        Host → site_key mapping + path rewrite
       views.py             SSR views (page, download, sitemap)
@@ -120,7 +123,7 @@ Test modules:
 
 | File | Covers |
 |---|---|
-| `apps/downloader/tests.py` | SEO catalog + JSON-LD, URL validation, format classification, multi-site/en/vi routing, playlist and VIP gating, download links |
+| `apps/downloader/tests.py` | SEO catalog + JSON-LD, URL validation, format classification, multi-site/en/vi routing, playlist preview and VIP unlock, the quality gate (403) and daily video quota (429), streaming transport and `Content-Disposition`, download links |
 | `apps/tools/tests.py` | Tool & comment API: pagination, search/tag/paid filters, tags endpoint, comment cooldown, ownership permissions, unique slugs |
 | `apps/accounts/tests.py` | Registration, profile patching, JWT login, social profile sync |
 

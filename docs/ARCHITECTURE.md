@@ -28,7 +28,7 @@ flowchart TB
     DL --> DB
     TL --> DB
     AC --> DB
-    DL -.->|"302 redirect stream"| CDN
+    DL -.->|"stream byte qua server"| CDN
 ```
 
 Điểm cần nhớ:
@@ -49,7 +49,7 @@ backend/
 │   ├── handlers.py        # handler400/403/404/500 → luôn trả JSON
 │   └── wsgi.py / asgi.py
 ├── apps/
-│   ├── downloader/        # middleware.py, seo_catalog.py, services.py, views.py, urls.py
+│   ├── downloader/        # middleware.py, seo_catalog.py, services.py, streaming.py, models.py, views.py, urls.py
 │   ├── tools/             # models, views (DRF), web_views (SSR), services, serializers, admin, seed_tools
 │   └── accounts/          # models (UserProfile, VipSubscription), views (JWT/allauth), web_views (SSR)
 ├── templates/             # base.html, portfolio/, downloader/site.html, accounts/
@@ -200,24 +200,49 @@ flowchart LR
 
 Đây là so khớp substring trên **text** exception, không dựa vào class của yt-dlp.
 
-### 5.3 Luồng tải file — thực tế là **302 redirect, không phải proxy stream**
+### 5.3 Luồng tải file — server **relay byte**, không redirect
 
 `downloader_download_view` (`/<site_key>/download/`, subdomain `/download/`):
 
 ```
-GET ?url=...&format_id=... 
-  ├─ thiếu url            → 400 plain text "Missing 'url' parameter."
-  ├─ site_key không hợp lệ → 404 "Not Found"
-  ├─ DownloaderError       → 400 plain text (message)
-  └─ ok                    → 302 Location: <stream_url lấy từ yt-dlp>
+GET ?url=...&format_id=...
+  ├─ site_key không hợp lệ  → 404 "Not Found"
+  ├─ thiếu url              → 400 "Missing 'url' parameter."
+  ├─ quota = QuotaService.for_request(request)
+  ├─ resolve_download_stream()  → DownloaderError → 400
+  │     ├─ format_id rỗng (playlist track) quá cap → resolve lại với max_height
+  │     └─ không bản nào ≤ cap     → QualityLockedError → 403
+  ├─ hết lượt video trong ngày → 429 (trang site + quota_notice)
+  ├─ kết quả cuối vẫn quá cap   → 403 (trang site + quota_notice)
+  ├─ streaming.upstream_body()  → DownloaderError / RequestException → 400
+  ├─ record_download()          chỉ sau khi upstream mở thành công
+  └─ attachment_response()      → 200, stream chunk 1MB
 ```
 
-`YtDlpService.resolve_download_stream()` **gọi lại `extract_media()`** (tức là chạy yt-dlp lần thứ hai cho cùng URL), chọn format theo `format_id` (không khớp thì lấy phần tử đầu), và trả `{stream_url, filename, ext, title}`. View **chỉ dùng `stream_url`**; `filename` bị bỏ — nên **không có `Content-Disposition`**, trình duyệt tự quyết tên file theo URL CDN.
+**Server giữ URL upstream.** `requests.get()` mở stream tới CDN, Server đọc rồi ghi lại từng chunk xuống client — URL của CDN **không bao giờ tới browser**. Đây là điều làm cho quality gate có ý nghĩa: ẩn các row trong trang chỉ là ẩn UI, còn gate thật là ở view; nếu client tự dựng `?format_id=...` của 4K thì server vẫn từ chối (403).
 
-**Vì sao redirect thay vì proxy:** server không phải trung chuyển byte (tiết kiệm băng thông + RAM, không giới hạn timeout 120s của Gunicorn khi file lớn), và không cần `ffmpeg` để mux vì URL trả về là stream đã có sẵn. Đánh đổi: file tải về có tên xấu, một số CDN chặn hotlink theo IP/referer, và UX không đồng nhất trên mobile.
+`YtDlpService.resolve_download_stream()` gọi lại `extract_media()` (yt-dlp chạy lần hai cho cùng URL) và trả `{stream_url, filename, ext, title, height, quality, is_video}`. View gate trên `height`/`is_video`, rồi mới stream. `format_id` rỗng = "bản tốt nhất"; `format_id` khác rỗng mà không khớp format nào là **lỗi 400**, không bao giờ fallback (nếu fallback, người dùng có thể xin một format bị khoá và nhận format khác).
 
-**Trạng thái UI hiện tại (chưa nối):** link "Download" trong `templates/downloader/site.html` là
-`?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}&direct=1` — trỏ về **chính trang site**, không trỏ `/download/`. `downloader_site_view` không đọc param `direct`, nên bấm Download chỉ **extract lại và render lại trang**. Endpoint `/download/` đã có + có test (`test_download_endpoint_redirects_with_resolved_stream` gọi trực tiếp endpoint) nhưng **chưa được template dùng**.
+Tên file do `streaming.content_disposition()` dựng, theo cặp RFC 6266:
+
+- `filename="..."` — fallback thuần ASCII (ký tự ngoài printable ASCII → `_`, gộp `_` lặp; title toàn non-ASCII thành `download.mp4` chứ không phải `.mp4`).
+- `filename*=UTF-8''...` — tên thật percent-encoded (RFC 5987).
+
+Thiếu cặp này thì một title tiếng Việt/tiếng Nhật khiến Django RFC 2047-encode **toàn bộ** header, browser không decode `Content-Disposition` và mất luôn `attachment` — file mở inline với tên rác.
+
+Chi tiết transport (`apps/downloader/streaming.py`):
+
+- `CHUNK_SIZE = 1 MiB` — mỗi `iter_content()` đọc 1 MB.
+- `TIMEOUT = (10, 60)` — connect 10s, read 60s.
+- `upstream_body()` biến **mọi** lỗi transport (timeout, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên CDN timeout không bao giờ nổi lên thành 500.
+- `_chunks()` đóng upstream trong `finally`, nên response được close ở **mọi** nhánh thoát, kể cả khi client ngắt giữa stream (Django đóng generator).
+- `Content-Length` và `Content-Type` được copy từ upstream khi có.
+
+**403/429 không phải plain text:** hai nhánh này render **chính trang site** (`downloader/site.html`) với `quota_notice` trong context — cùng template, không có bảng kết quả, và **không gọi yt-dlp lần hai**. 400/404 vẫn là body text thuần (message) — `HttpResponseBadRequest` chỉ set body + status, không render template.
+
+**Đánh đổi đã chấp nhận:** stream qua server tốn băng thông và RAM của server, và một file 4K có thể vượt `--timeout 120` của Gunicorn (2 worker) — điều mà redirect cũ tránh được. Đó là cái giá để quality gate có hiệu lực và để trả file với tên thật. Ngoài ra vẫn không cần `ffmpeg` để mux, vì URL trả về là stream đã có sẵn.
+
+Link "Download" trong `templates/downloader/site.html` trỏ đúng `/{{ site_key }}/download/?url=...&format_id=...` cho cả format video/audio; link của **track trong playlist** cố ý **không** mang `format_id` — server chọn bản cao nhất trong cap thay vì từ chối.
 
 ---
 
@@ -249,11 +274,23 @@ GET ?url=...&format_id=...
 
 ## 8. Playlist & VIP — trạng thái thật
 
-**Playlist:** `URLValidator.is_playlist_url()` và `YtDlpService.extract_playlist(max_items=5)` **đã implement đầy đủ** (flatten `entries`, dựng `tracks`, `is_truncated`, từ chối TikTok). Nhưng **không view/URL/template nào gọi** — grep toàn repo chỉ thấy định nghĩa. ⇒ Tính năng playlist **chưa nối vào sản phẩm** (dead path).
+**Playlist:** `URLValidator.is_playlist_url()` và `YtDlpService.extract_playlist(max_items=5)` dựng `tracks`, `is_truncated`, từ chối TikTok. **Đã nối vào sản phẩm**: `downloader_site_view` gọi `extract_playlist(..., max_items=None if quota.unlimited_playlist else FREE_PLAYLIST_LIMIT)` (hằng số `FREE_PLAYLIST_LIMIT = 5` trong `views.py`), template render bảng track, và mỗi track có link tải. Track link **cố ý không mang `format_id`** — server degrade xuống chất lượng cao nhất còn trong cap thay vì từ chối, nên bản preview miễn phí vẫn dùng được. `is_truncated` bật khối upsell VIP.
 
-**VIP:** `apps/accounts/models.py` có `VipSubscription` (OneToOne `related_name="vip"`), `VipPlan` (`one_time` 6.000đ / `monthly` $3), property `is_vip_active` (one_time hết hạn khi `downloads_used >= 1`; monthly theo `expires_at`), method `consume_one_time()`. Migration `0003_vipsubscription.py` đã có.
+**VIP:** `apps/accounts/models.py` có `VipSubscription` (OneToOne `related_name="vip"`), `VipPlan` (`one_time` 6.000đ / `monthly` $3/month), property `is_vip_active` (one_time hết hạn khi `downloads_used >= 1`; monthly theo `expires_at`), method `consume_one_time()`. Migration `0003_vipsubscription.py` đã có.
 
-Trong code chỉ có **một** chỗ dùng: `downloader/views.py::_check_vip()` → truyền `is_vip` vào template để hiện badge `VIP`. **Không có** paywall, không giới hạn số lượt tải, `consume_one_time()` **không được gọi ở đâu**, không có endpoint mua/kích hoạt VIP (phải tạo tay trong admin). ⇒ VIP là **khung dữ liệu + badge**, chưa phải cơ chế tính phí.
+VIP giờ là **cơ chế thật**, không còn là badge:
+
+| Tier | Cap | Lượt tải | Playlist |
+|---|---|---|---|
+| Khách (chưa đăng nhập) | 720p | không giới hạn | 5 track đầu |
+| Đã đăng nhập, không VIP | 1080p | 5 video / ngày (UTC) | 5 track đầu |
+| VIP | 4K, không cap | không giới hạn | toàn bộ |
+
+- **`QuotaService.for_request()` là nguồn sự thật duy nhất.** Nó trả `DownloadQuota(max_height, remaining, is_vip, unlimited_playlist)`; view, `QualityGate` và template đều chỉ đọc named tuple đó. Hằng số: `GUEST_MAX_HEIGHT = 720`, `FREE_MAX_HEIGHT = 1080`, `VIP_MAX_HEIGHT = 1_000_000`, `DAILY_FREE_VIDEO_LIMIT = 5`.
+- **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
+- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video**, không phải khi xem trang. Audio không tiêu lượt VIP.
+- **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view.
+- **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện là thứ cấp tay, không phải luồng thanh toán.
 
 ---
 
@@ -261,7 +298,7 @@ Trong code chỉ có **một** chỗ dùng: `downloader/views.py::_check_vip()` 
 
 `config/handlers.py` gắn `handler400/403/404/500`. Tất cả đều trả **JSON** (`{"detail": ...}`), kể cả request HTML — tức trang lỗi hiển thị JSON thô cho người dùng cuối. `_wants_json()` chỉ đổi câu chữ (VI/EN), không đổi content type.
 
-Lỗi ở downloader **không** đi qua handler: view tự trả plain-text `HttpResponse(..., status=404)` và `HttpResponseBadRequest` (Django render HTML mặc định cho 400).
+Lỗi ở downloader **không** đi qua handler: view tự trả response. 400 (thiếu `url`, validator, track bị xoá, private/geo, không có format, upstream lỗi) và 404 (`site_key` lạ) là plain text (`HttpResponseBadRequest` / `HttpResponse(..., status=404)`). 403 (chất lượng bị khoá) và 429 (hết lượt video trong ngày) render **trang site thật** (`downloader/site.html` + `quota_notice`), status tương ứng.
 
 403 từ `CommentService.delete_comment` là `PermissionDenied` của DRF → 403 JSON của DRF.
 
@@ -269,6 +306,6 @@ Lỗi ở downloader **không** đi qua handler: view tự trả plain-text `Htt
 
 ## 10. Test
 
-36 test, chia: `apps/downloader/tests.py` 9, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 11.
+135 test, chia: `apps/downloader/tests.py` 104, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
 Tất cả chạy trên SQLite in-memory (`if "test" in sys.argv → NAME=":memory:"`), nên test không bao giờ chạm Postgres/Supabase.
 yt-dlp được mock bằng `unittest.mock.patch` — test **không** gọi mạng.

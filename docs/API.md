@@ -60,31 +60,48 @@ curl -s -i "http://127.0.0.1:8000/theme/toggle/?next=/tools/"
 |---|---|---|---|---|
 | GET | `/<site_key>/` | `/` | `url` (tuỳ chọn) | 200 HTML. `url` sai/không extract được → **vẫn 200**, lỗi hiện trong `.error-msg` |
 | GET | `/vi/<site_key>/` | `/vi/` | `url` | 200 HTML bản VI |
-| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` | **302** `Location: <stream_url>`; xem bảng lỗi bên dưới |
+| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB) và header `Content-Disposition`; xem bảng lỗi bên dưới |
 | GET | `/<site_key>/sitemap.xml` | `/sitemap.xml` | — | `application/xml`, đúng 2 `<url>` (EN + VI) |
 
 Ví dụ subdomain: `GET https://snaptik.kaizan.io.vn/download/?url=...` được middleware rewrite thành `/snaptik/download/`.
+
+`/<site_key>/` với một URL playlist/set (YouTube `/playlist` hoặc URL có `list=` — trừ `/watch`, vốn là video đơn trong playlist; SoundCloud `/sets/`) render **bảng track** thay cho bảng format: khách và user thường thấy 5 track đầu (kèm khối upsell VIP), VIP thấy toàn bộ. Link tải của track không mang `format_id` — endpoint `/download/` tự chọn bản cao nhất còn trong cap của tier.
 
 ### Bảng status của `/download/`
 
 | Điều kiện | Status | Body |
 |---|---|---|
-| Thiếu `url` | **400** | `Missing 'url' parameter.` |
-| `site_key` không hợp lệ | **404** | `Not Found` |
-| URL sai format / sai nền tảng | **400** | message của `URLValidator` |
-| Track bị xoá (yt-dlp ném 404) | **400** | `Track/video not found (404). It may have been deleted or the link is incorrect...` |
-| Private / geo-block (403) | **400** | `Access denied. This content may be private or geo-restricted.` |
-| Không có format nào | **400** | `No downloadable stream found for this URL.` |
-| Thành công | **302** | header `Location` = URL CDN |
+| Thiếu `url` | **400** | plain text `Missing 'url' parameter.` |
+| `site_key` không hợp lệ | **404** | plain text `Not Found` |
+| URL sai format / sai nền tảng | **400** | plain text, message của `URLValidator` |
+| Track bị xoá (yt-dlp ném 404) | **400** | plain text `Track/video not found (404). It may have been deleted or the link is incorrect...` |
+| Private / geo-block (403) | **400** | plain text `Access denied. This content may be private or geo-restricted.` |
+| Không có format nào | **400** | plain text `No downloadable stream found for this URL.` |
+| `format_id` không còn tồn tại (không khớp format nào) | **400** | plain text `That format is no longer available. Please search the link again.` |
+| Upstream lỗi (timeout, non-2xx, DNS/reset) | **400** | plain text `Could not fetch the media file...` — **không** ghi `DownloadRecord`, không 500 |
+| Chất lượng bị khoá: `format_id` vượt cap, hoặc media chỉ có bản trên cap | **403** | **trang site** (`text/html`) + `quota_notice` (`Sign in to download up to 1080p.` cho khách / `This quality requires VIP.` cho user đã đăng nhập) |
+| Hết lượt video trong ngày | **429** | **trang site** (`text/html`) + `quota_notice` `Daily limit reached. Your 5 downloads reset at 00:00 UTC.` |
+| Thành công | **200** | stream file; `Content-Disposition: attachment; filename="..."; filename*=UTF-8''...`, `Content-Type` copy từ CDN |
 
-> Lưu ý: "track deleted" là **400**, không phải 404. Chỉ `site_key` lạ mới trả 404.
+Quota **5 video/ngày** chỉ áp cho **user đã đăng nhập, không VIP**, chỉ tính **video**, reset lúc **00:00 UTC**, và chỉ ghi nhận khi upstream mở thành công. Khách (chưa đăng nhập) và VIP không giới hạn lượt; **audio không bao giờ bị tính hay bị cap** (kể cả khi đã hết lượt video).
+
+> Lưu ý: "track deleted" là **400**, không phải 404. Chỉ `site_key` lạ mới trả 404. Chỉ 403/429 trả HTML; các lỗi còn lại là plain text.
 
 ```bash
 # Lấy danh sách format (HTML)
 curl -s "http://127.0.0.1:8000/y2mate/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ" | head -c 500
 
-# Tải: chỉ xem header, không tải file
-curl -s -i -o NUL "http://127.0.0.1:8000/y2mate/download/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&format_id=22"
+# Tải: ghi body vào sample.mp4, header ra terminal (-D -)
+# Bỏ format_id = "bản tốt nhất mà tier của bạn được phép" (server tự hạ chất lượng nếu cần)
+curl -s -D - -o sample.mp4 \
+  "http://127.0.0.1:8000/y2mate/download/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+# → HTTP/1.1 200 OK
+#   Content-Disposition: attachment; filename="<title_đã_làm_sạch>.mp4"
+#                          (+ filename*=UTF-8''... khi title có ký tự non-ASCII)
+
+# Chỉ định 1 format cụ thể (lấy format_id từ trang HTML ở trên; 18 = 360p mp4, luôn có)
+curl -s -D - -o clip.mp4 \
+  "http://127.0.0.1:8000/y2mate/download/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&format_id=18"
 
 # Sitemap của 1 site
 curl -s "http://127.0.0.1:8000/snapsound/sitemap.xml"
@@ -92,6 +109,8 @@ curl -s "http://127.0.0.1:8000/snapsound/sitemap.xml"
 # Mô phỏng subdomain bằng Host header (curl)
 curl -s -H "Host: snaptik.kaizan.io.vn" http://127.0.0.1:8000/ | head -c 300
 ```
+
+Lỗi 400/404 vì vậy in thẳng message ra terminal; 403/429 thì trả cả trang HTML (dùng `curl -i` để thấy status, hoặc mở bằng browser để thấy notice và khối upsell).
 
 `GET /<site_key>/` nhận mọi method (GET/POST đều render), nhưng form trong template là `method="get"`.
 
@@ -312,13 +331,14 @@ Nếu OAuth2 exchange lỗi → **400** `{"detail": "Đăng nhập thất bại:
 
 | Status | Xuất hiện ở |
 |---|---|
-| 200 | mọi trang HTML; `/api/tools/`, `/api/tools/<slug>/`, `/api/tools/tags/`, `/api/auth/me/`, token |
+| 200 | mọi trang HTML; `/<site>/download/` (stream file đính kèm); `/api/tools/`, `/api/tools/<slug>/`, `/api/tools/tags/`, `/api/auth/me/`, token |
 | 201 | `POST /api/tools/<slug>/comments/`, `POST /api/auth/register/` |
 | 204 | `DELETE .../comments/<id>/` |
 | 301 | `/api/products/...` |
-| 302 | `/login/`, `/register/`, `/logout/`, `/theme/toggle/`, `/<site>/download/`, social login redirect |
-| 400 | downloader thiếu/sai `url`; comment rỗng/cooldown; register/PATCH sai dữ liệu; social exchange lỗi |
+| 302 | `/login/`, `/register/`, `/logout/`, `/theme/toggle/`, social login redirect |
+| 400 | downloader: thiếu/sai `url`, validator, track bị xoá, private/geo, không có format, `format_id` không khớp, upstream lỗi (plain text); comment rỗng/cooldown; register/PATCH sai dữ liệu; social exchange lỗi |
 | 401 | API thiếu/sai JWT |
-| 403 | xoá comment của người khác; DRF permission |
+| 403 | `/<site>/download/`: chất lượng bị khoá (trang site + `quota_notice`); xoá comment của người khác; DRF permission |
 | 404 | slug tool không tồn tại; comment không thuộc tool; `<site_key>` lạ (plain text) |
+| 429 | `/<site>/download/`: hết lượt video trong ngày (trang site + `quota_notice`) |
 | 500 | handler JSON `{"detail": "Lỗi máy chủ."}` |

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+
+{% block title %}About — Hataro{% endblock %}
+{% block meta_description %}Hataro is an independent developer and builder creating tools, apps, and experiments for the web.{% endblock %}
+{% block og_title %}About — Hataro{% endblock %}
+{% block og_description %}Independent developer & builder.{% endblock %}
+
+{% block json_ld %}
+<script type="application/ld+json">
+{
+    "@context": "https://schema.org",
+    "@type": "Person",
+    "name": "Hataro",
+    "url": "https://kaizan.io.vn",
+    "sameAs": [
+        "https://github.com/buikhanh0411",
+        "https://web.facebook.com/buikhanh0411"
+    ]
+}
+</script>
+{% endblock %}
+
+{% block content %}
+<div class="about-section">
+    <h1>About Hataro</h1>
+    <p style="margin-bottom: 1rem;">
+        Independent developer & builder. Making tools, apps, and experiments for the web.
+    </p>
+    <p style="margin-bottom: 1.5rem;">
+        I build practical web tools — video downloaders, developer utilities, and creative experiments.
+        Everything is designed with clean aesthetics, fast performance, and no unnecessary bloat.
+    </p>
+
+    <h2 style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.75rem;">
+        CONNECT
+    </h2>
+    <ul class="social-links">
+        <li>
+            <a href="https://github.com/buikhanh0411" target="_blank" rel="noopener">
+                <span class="social-label">GitHub</span>
+                <span class="social-handle">buikhanh0411 ↗</span>
+            </a>
+        </li>
+        <li>
+            <a href="https://web.facebook.com/buikhanh0411?locale=vi_VN" target="_blank" rel="noopener">
+                <span class="social-label">Facebook</span>
+                <span class="social-handle">buikhanh0411 ↗</span>
+            </a>
+        </li>
+        <li>
+            <a href="mailto:khanhdacodau2007@gmail.com">
+                <span class="social-label">Email</span>
+                <span class="social-handle">khanhdacodau2007@gmail.com ↗</span>
+            </a>
+        </li>
+    </ul>
+
+    <!-- Downloader CTAs -->
+    <div style="margin-top: 2.5rem;">
+        <h2 style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted); letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.75rem;">
+            FREE TOOLS
+        </h2>
+        <div class="dl-cta-grid">
+            <a href="/y2mate/" class="dl-cta-card dl-cta-accent-yt">
+                <h3 style="color: #ff0033;">Y2Mate</h3>
+                <p>YouTube Downloader</p>
+            </a>
+            <a href="/snaptik/" class="dl-cta-card dl-cta-accent-tt">
+                <h3 style="color: #00f2fe;">SnapTik</h3>
+                <p>TikTok No Watermark</p>
+            </a>
+            <a href="/snapsound/" class="dl-cta-card dl-cta-accent-sc">
+                <h3 style="color: #ff5500;">SnapSound</h3>
+                <p>SoundCloud to MP3</p>
+            </a>
+        </div>
+    </div>
+</div>
+{% endblock %}

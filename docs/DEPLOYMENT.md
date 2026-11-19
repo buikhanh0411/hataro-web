@@ -1,200 +1,226 @@
-# Triển khai & vận hành `hataro-web`
+# Deployment — hataro-web
 
-Bám theo những gì repo đang có: một Pod, hai container (Nginx + Django/Gunicorn), cấu hình qua `django.env`, phía trước là Cloudflare Tunnel. Nguồn sự thật là `deploy/hataro-web/run.sh`.
+Pure Django SSR. Một pod Podman gồm 2 container: **Nginx** (port host 8081) và **Django/Gunicorn** (port 8000 trong pod). Cloudflare Tunnel trỏ `kaizan.io.vn` và các subdomain downloader về `localhost:8081`.
 
-| Đường dẫn | Vai trò |
-|---|---|
-| `deploy/hataro-web/run.sh` | Build/start/stop/logs/ps |
-| `deploy/hataro-web/django/Dockerfile` | Image Django + Gunicorn |
-| `deploy/hataro-web/nginx/Dockerfile` | Multi-stage build SPA, phục vụ bằng Nginx |
-| `deploy/hataro-web/nginx/default.conf` | Routing Nginx |
-| `deploy/hataro-web/django.env.example` | Mẫu biến môi trường |
-| `.github/workflows/build.yml` | CI build & push image lên GHCR |
-
----
-
-## 1. Yêu cầu hạ tầng
-
-Script là **bash + Podman**, nhắm tới **Linux server** (comment trong `run.sh`: *"Podman rootless, Fedora Server"*). Không chạy trên Windows; dev local Windows dùng `dev.ps1` (`runserver 127.0.0.1:8000` + Vite `5173`).
-
-Máy chủ cần: **Podman rootless**, **Cloudflare Tunnel** (`cloudflared`) trỏ `kaizan.io.vn` → `http://localhost:8081` (`deploy/README.md`), **domain** đã trỏ về Cloudflare, volume `hataro-web-data` (mount `/app/data`), và source repo trên server (build context là gốc repo).
-
-CI push image lên `ghcr.io/buikhanh0411/hataro-web-django` / `hataro-web-nginx` (tag `latest` + `${{ github.sha }}`), nhưng `run.sh` **không** pull từ GHCR — luôn `podman build` tại chỗ. Khoảng trống hiện tại: chưa có bước deploy tự động.
-
----
-
-## 2. Chuẩn bị cấu hình
-
-```bash
-cd deploy/hataro-web
-cp django.env.example django.env
+```
+Cloudflare Tunnel
+      │
+      ▼
+localhost:8081 → Nginx :80 ──┬── /static/ → /app/staticfiles/
+                             └── /        → Django :8000 (Gunicorn)
+                                                 │
+                                                 └── yt-dlp → CDN nguồn
 ```
 
-`run.sh` truyền **đường dẫn tương đối** `--env-file django.env` (không default, không biến override), nên phải `cd` vào `deploy/hataro-web`; file là **bắt buộc** — thiếu thì `podman run` fail ngay ở bước migrate. File bị `.gitignore` chặn bởi `*.env`.
+---
 
-| Biến | Giá trị mẫu | Ý nghĩa |
+## 1. Yêu cầu môi trường
+
+| Thành phần | Phiên bản | Ghi chú |
 |---|---|---|
-| `DJANGO_SECRET_KEY` | `thay-bang-chuoi-ngau-nhien-dai-50-ky-tu` | `SECRET_KEY`; thiếu thì settings rơi về key `django-insecure-…` hard-code |
-| `DJANGO_DEBUG` | `false` | `DEBUG`; chỉ `true/1/yes` mới bật. Production phải `false` |
-| `DJANGO_ALLOWED_HOSTS` | `kaizan.io.vn,localhost,127.0.0.1,192.168.1.15` | Cách nhau bởi dấu phẩy; vắng mặt thì mặc định `*` |
-| `CORS_ALLOW_ALL_ORIGINS` | `true` | Cho mọi origin gọi API; nên `false` + khai báo `CORS_ALLOWED_ORIGINS` |
-| `GOOGLE_CLIENT_ID` / `_SECRET` | rỗng | OAuth Google (`openid email profile`) |
-| `GITHUB_CLIENT_ID` / `_SECRET` | rỗng | OAuth GitHub (`read:user user:email`) |
-| `SOCIAL_REDIRECT_URI` | `https://kaizan.io.vn/login/callback` | `callback_url` của view social + `redirect_uri` gửi provider |
+| Python | 3.14 | Dockerfile dùng `python:3.14-slim` |
+| yt-dlp | `2026.10.26` | pin trong `backend/requirements.txt` |
+| **ffmpeg** | bất kỳ | **Bắt buộc** để merge video+audio 1080p+ và convert MP3 |
+| Podman | rootless | trên Fedora Server |
 
-Settings còn đọc `CORS_ALLOWED_ORIGINS` (mặc định rỗng, chỉ dùng khi `CORS_ALLOW_ALL_ORIGINS=false`) và `DATABASE_URL` — cả hai **không có** trong mẫu.
+### ffmpeg — điểm dễ bỏ sót nhất
 
-**Database:** không khai báo `DATABASE_URL` thì Django dùng SQLite tại `/app/db.sqlite3` **trong container**, mà container `hataro-web-django` không có volume (`/app/data` mới được mount) → dữ liệu mất khi container bị tạo lại. Cho production, thêm vào `django.env` (driver `psycopg[binary]` đã có trong `requirements.txt`):
+`yt-dlp` không merge/convert được nếu thiếu `ffmpeg`. Triệu chứng: chỉ tải được 360p/720p progressive, hoặc lỗi `You have requested merging of multiple formats but ffmpeg is not installed`.
 
-```bash
-DATABASE_URL=postgresql://USER:PASSWORD@HOST:5432/DBNAME
+Thêm vào `deploy/hataro-web/django/Dockerfile`:
+
+```dockerfile
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 ```
 
-Supabase dùng cùng định dạng Postgres (user dạng `postgres.<project-ref>`, cần URL-encode ký tự đặc biệt). Settings parse bằng `dj_database_url.parse(..., conn_max_age=600, conn_health_checks=True)` → cân nhắc giới hạn connection/pooler.
+Đặt dòng này **trước** `COPY backend/ /app/` để Docker cache layer cài ffmpeg.
+
+Kiểm tra trong container:
+
+```bash
+podman exec hataro-web-django ffmpeg -version
+```
 
 ---
 
-## 3. Build & chạy
+## 2. Biến môi trường
 
-`run.sh` nhận đúng một tham số, không có flag: `build`, `start`, `stop`, `logs`, `ps`; thiếu/sai → in usage và `exit 1`.
+Copy `deploy/hataro-web/django.env.example` → `deploy/hataro-web/django.env` rồi điền giá trị thật. File này được truyền vào container bằng `--env-file`.
 
-| Biến cố định | Giá trị |
-|---|---|
-| `POD` | `hataro-web` |
-| `NGINX_IMG` / `DJANGO_IMG` | `hataro-web-nginx` / `hataro-web-django` |
-| `VOL` | `hataro-web-data` |
-| `HOST_PORT` | `${HOST_PORT:-8081}` |
+| Biến | Bắt buộc | Mặc định | Ý nghĩa |
+|---|---|---|---|
+| `DJANGO_SECRET_KEY` | ✅ production | insecure key hardcode trong settings | Đổi thành chuỗi ngẫu nhiên ≥50 ký tự. Key mặc định chỉ dùng cho dev. |
+| `DJANGO_DEBUG` | ✅ production phải `false` | `true` | `false` sẽ tắt traceback chi tiết và bật các security header. |
+| `DJANGO_ALLOWED_HOSTS` | ✅ | `*` | Danh sách host, phân tách bởi dấu phẩy. Xem mục 5. |
+| `DATABASE_URL` | không | SQLite `backend/db.sqlite3` | `postgresql://user:pass@host:5432/db` (psycopg). Bỏ trống → fallback SQLite. |
+| `CORS_ALLOW_ALL_ORIGINS` | không | `true` | Đặt `false` khi chỉ phục vụ 1 domain và khai báo `CORS_ALLOWED_ORIGINS`. |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | không | trống | OAuth Google qua django-allauth. Để trống nếu chưa dùng social login. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | không | trống | OAuth GitHub. |
+| `SOCIAL_REDIRECT_URI` | không | `https://kaizan.io.vn/login/callback` | Phải khớp **chính xác** với redirect URI khai báo ở Google/GitHub console, nếu không OAuth trả `redirect_uri_mismatch`. |
+
+Sinh secret key:
 
 ```bash
-./run.sh build   # podman build -f django/Dockerfile, rồi -f nginx/Dockerfile, context là gốc repo
-./run.sh start   # tạo volume + pod, migrate, seed, chạy Django rồi Nginx
-./run.sh stop    # podman pod stop + rm
-./run.sh logs    # podman logs --tail 100 -f hataro-web-django
-./run.sh ps      # podman pod ps --filter name=hataro-web
+python -c "import secrets; print(secrets.token_urlsafe(64))"
 ```
 
-**Image Django** (`python:3.14-slim`): cài `requirements.txt` + `gunicorn`, copy `backend/` vào `/app`, tạo `/app/staticfiles` và `/app/media`, `EXPOSE 8000`.
+---
 
-**Image Nginx** (multi-stage): stage `node:22-alpine` chạy `npm ci` rồi `npm run build` (`tsc -b && vite build`) trong `frontend/`; stage `nginx:alpine` copy `default.conf` và `dist/` vào `/usr/share/nginx/html/`, `EXPOSE 80`. Có `ARG VITE_API_BASE_URL` (mặc định rỗng) nhưng `run.sh` không truyền `--build-arg` → SPA gọi `/api/...` same-origin nhờ fallback `import.meta.env.PROD` trong `shared/api/client.ts`. Rebuild image Nginx mỗi khi sửa frontend.
+## 3. Bẫy WhiteNoise: CSS trả 404
 
+**Đây là lỗi đã gặp thật khi dev.** `STATICFILES_STORAGE` là `whitenoise.storage.CompressedStaticFilesStorage`, nên WhiteNoise phục vụ file từ `STATIC_ROOT` (`backend/staticfiles/`), **không** phải `backend/static/`.
+
+Thêm file CSS vào `backend/static/` mà không collectstatic → trình duyệt nhận 404, trang hiện không style.
+
+Luôn chạy trước khi chạy server:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe manage.py collectstatic --noinput
 ```
-host :8081 ──► Pod hataro-web
-                 ├── hataro-web-nginx  :80    (pod publish ${HOST_PORT}:80)
-                 └── hataro-web-django :8000  (không publish; Nginx gọi 127.0.0.1:8000)
-```
 
-Chỉ cổng 80 của Nginx publish ra host tại **8081**; Gunicorn `8000` không lộ ra ngoài. Volume `hataro-web-data` mount `/app/data` cho cả ba lệnh `podman run` nhưng không code nào đọc — hiện chỉ là chỗ dành sẵn.
+Dockerfile đã làm bước này lúc build (`python manage.py collectstatic --noinput`), nhưng khi chạy `runserver` trên máy dev thì phải tự chạy.
+
+Nếu CSS vẫn 404 sau khi collectstatic: hard refresh (`Ctrl+Shift+R`) — trình duyệt cache response 404 cũ.
+
+---
+
+## 4. Build & chạy (Podman)
 
 ```bash
 cd deploy/hataro-web
-cp django.env.example django.env   # sửa SECRET_KEY, ALLOWED_HOSTS, SOCIAL_REDIRECT_URI, thêm DATABASE_URL
-./run.sh build && ./run.sh start
-curl -I http://localhost:8081/
+
+# Build cả 2 image
+./run.sh build
+
+# Start pod (migrate → seed → gunicorn → nginx)
+./run.sh start
+
+# Xem log Django
+./run.sh logs
+
+# Trạng thái pod
+./run.sh ps
+
+# Dừng và xoá pod
+./run.sh stop
 ```
 
----
+`run.sh start` thực hiện tuần tự:
 
-## 4. Nginx routing
+1. `podman volume create hataro-web-data`
+2. `podman pod create --name hataro-web --publish 8081:80`
+3. Container one-shot: `python manage.py migrate --noinput`
+4. Container one-shot: `python manage.py seed_tools --no-signal` (lỗi bị bỏ qua)
+5. Container nền: `gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 120`
+6. Container nền: Nginx
 
-`default.conf`: một `server`, `listen 80`, `server_name _`, `client_max_body_size 20M`.
+`--timeout 120` là cần thiết: một request extract playlist dài có thể mất 60–90 giây.
 
-| Location | Hành vi |
-|---|---|
-| `/static/` | `alias /app/staticfiles/`, `expires 30d`, `Cache-Control: public, immutable` |
-| `/media/` | `alias /app/media/` |
-| `~ ^/(api\|admin\|__debug__)/` | `proxy_pass http://127.0.0.1:8000;` + `Host`, `X-Real-IP`, `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host`, `proxy_redirect off` |
-| `/` | `root /usr/share/nginx/html; index index.html; try_files $uri $uri/ /index.html;` |
+### Nginx
 
-`/api/...` và `/admin/...` luôn qua Django (`/api/products/...` vẫn redirect 301 sang `/api/tools/...`); path khác trả `index.html` cho React Router. Container Nginx **không** mount/copy `/app/staticfiles` hay `/app/media`, nên hai alias kia trỏ vào thư mục không tồn tại trong image → `/static/` và `/media/` trả 404 của Nginx; admin static vì thế chưa có style.
+`deploy/hataro-web/nginx/default.conf` có 3 location:
 
----
-
-## 5. Migration & seed
-
-`start` chạy hai lệnh one-shot (`--rm`, cùng pod/env/volume) **trước** khi dựng container Django:
-
-```bash
-podman run --rm --pod hataro-web --name hataro-web-django-migrate \
-    --env-file django.env -v hataro-web-data:/app/data \
-    hataro-web-django sh -c "cd /app && python manage.py migrate --noinput"
-
-podman run --rm --pod hataro-web --name hataro-web-django-seed \
-    --env-file django.env -v hataro-web-data:/app/data \
-    hataro-web-django sh -c "cd /app && python manage.py seed_tools --no-flush 2>/dev/null || true"
-```
-
-`seed_tools` chỉ định nghĩa `--no-flush`: nếu `Tool` đã có dữ liệu thì in thông báo và bỏ qua; nếu chưa có thì tạo superuser `hataro` (mật khẩu `admin123` khi user chưa có mật khẩu dùng được) rồi seed.
-
-> ⚠️ Lệnh seed kết thúc bằng `2>/dev/null || true` nên **mọi lỗi bị nuốt im lặng**. Trước đây script truyền `--no-signal` — flag không tồn tại — Django thoát "unrecognized arguments", stderr bị chặn, `|| true` che mất, seed không bao giờ chạy mà không có dấu hiệu. Đã sửa thành `--no-flush`. Sửa flag về sau thì phải chạy seed tay để thấy output thật (mục 7).
-
-Sau đó mới start:
-
-```bash
-podman run -d --pod hataro-web --name hataro-web-django \
-    --env-file django.env -v hataro-web-data:/app/data hataro-web-django \
-    sh -c "cd /app && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 120"
-podman run -d --pod hataro-web --name hataro-web-nginx hataro-web-nginx
-```
-
----
-
-## 6. HTTPS / domain
-
-TLS do Cloudflare lo, trong Pod chỉ có HTTP. Khi đổi domain:
-
-1. **`DJANGO_ALLOWED_HOSTS`** chứa domain thật, không scheme, không port; sai → 400.
-2. **`SOCIAL_REDIRECT_URI`** phải khớp **chính xác** URL provider chấp nhận, vd `https://kaizan.io.vn/login/callback`. Giá trị này dùng ở `callback_url` của `GoogleLogin`/`GitHubLogin` và tham số `redirect_uri` của `SocialLoginRedirectView`. Route `/login/callback` có trong `App.tsx` nên Nginx trả `index.html`. Mặc định `http://localhost:5173/login/callback` là sai cho production.
-3. Đăng ký cùng URI đó ở Google Cloud Console / GitHub OAuth App.
-4. **CORS**: production same-origin nên không cần; để `CORS_ALLOW_ALL_ORIGINS=false` + `CORS_ALLOWED_ORIGINS=https://kaizan.io.vn` (có scheme, không `/` cuối).
-5. `settings.py` **không** có `CSRF_TRUSTED_ORIGINS`/`SECURE_PROXY_SSL_HEADER`, nên `X-Forwarded-Proto` do Nginx gửi bị bỏ qua và Django luôn thấy HTTP. Với JWT header thì chưa ảnh hưởng, nhưng form/session cho `/admin/` trên HTTPS cần thêm `CSRF_TRUSTED_ORIGINS`.
-
-Env chỉ đọc lúc tạo container → sửa xong phải `./run.sh stop && ./run.sh start`.
-
----
-
-## 7. Vận hành
-
-```bash
-cd deploy/hataro-web
-./run.sh logs                    # tail 100 + follow log Django
-./run.sh ps                      # trạng thái pod
-podman logs hataro-web-nginx     # log Nginx (404/502)
-```
-
-Rebuild sau khi sửa code — không có `restart`, và `start` không thay container đang chạy nên **luôn stop trước**:
-
-```bash
-./run.sh build && ./run.sh stop && ./run.sh start
-```
-
-Rebuild chỉ cần khi đổi frontend, `backend/`, `requirements.txt` hoặc `default.conf`; đổi `django.env` chỉ cần stop/start. `stop` xoá pod nhưng giữ volume.
-
-Lệnh one-shot trong container đang chạy (`podman exec`, env đã có sẵn):
-
-```bash
-podman exec -it hataro-web-django sh -c "cd /app && python manage.py createsuperuser"
-podman exec -it hataro-web-django sh -c "cd /app && python manage.py collectstatic --noinput"
-podman exec -it hataro-web-django sh -c "cd /app && python manage.py seed_tools --no-flush"   # xem output thật
-podman exec -it hataro-web-django sh -c "cd /app && python manage.py shell -c 'from apps.tools.models import Tool; print(Tool.objects.count())'"
-```
-
----
-
-## 8. Sự cố thường gặp
-
-| Triệu chứng | Nguyên nhân theo cấu hình hiện tại | Xử lý |
+| Location | Trỏ tới | Ghi chú |
 |---|---|---|
-| `/static/...` 404, admin mất CSS | Nginx `alias /app/staticfiles/` nhưng không mount/copy thư mục này; `run.sh` không chạy `collectstatic` | `collectstatic` trong container rồi `podman cp`/mount sang Nginx, hoặc bỏ location `/static/` để WhiteNoise phục vụ |
-| 400 / `DisallowedHost` | `DJANGO_ALLOWED_HOSTS` thiếu domain, hoặc có `https://` / port | Sửa `django.env`, `./run.sh stop && ./run.sh start` |
-| SPA bị CORS blocked | `CORS_ALLOW_ALL_ORIGINS=false` mà `CORS_ALLOWED_ORIGINS` rỗng/sai (thiếu scheme) | Khai báo origin đầy đủ, restart |
-| `redirect_uri_mismatch` | `SOCIAL_REDIRECT_URI` khác console, hoặc vẫn là `localhost:5173` | Đặt đúng `https://<domain>/login/callback` ở env và console |
-| Migrate lỗi, hoặc 502 từ Nginx | `DATABASE_URL` sai/hết hạn/không cho kết nối; bỏ trống thì DB nằm trong container và mất khi tạo lại | Kiểm tra `DATABASE_URL`, xem `./run.sh logs`, đếm `Tool` để xác nhận |
-| `start` báo pod/container name đã dùng | Chạy `start` khi pod cũ còn | `./run.sh stop` rồi `./run.sh start` |
-| Seed "xong" nhưng DB trống | Lỗi bị nuốt bởi `2>/dev/null \|\| true` | Chạy `seed_tools --no-flush` tay để xem lỗi thật |
-| Deploy xong vẫn là bản cũ | Chưa rebuild image Nginx (SPA nằm trong image, không mount) | `./run.sh build && ./run.sh stop && ./run.sh start` |
+| `/static/` | `alias /app/staticfiles/` | cache `30d`, `immutable` |
+| `/media/` | `alias /app/media/` | upload người dùng |
+| `/` | `proxy_pass http://127.0.0.1:8000` | toàn bộ SSR |
+
+`proxy_set_header Host $host` **bắt buộc** — middleware `MultiSiteHostMiddleware` đọc `Host` để biết đang phục vụ subdomain nào. Thiếu header này, mọi subdomain sẽ trả về site mặc định.
 
 ---
 
-## Khoảng trống hiện tại
+## 5. ALLOWED_HOSTS & subdomain
 
-Không có deploy/rollback tự động (CI chỉ push image), không backup cho DB/media/`/app/data`, không healthcheck hay `--restart` policy, không giám sát, không luân chuyển log. Admin static chưa phục vụ được qua Nginx. Chưa có `SECURE_*`/`CSRF_TRUSTED_ORIGINS`.
+Settings luôn append sẵn những host sau (bất kể env):
+
+```
+.kaizan.io.vn, .hataro.site, kaizan.io.vn, hataro.site, localhost, 127.0.0.1, testserver
+```
+
+`.kaizan.io.vn` (có dấu chấm đầu) là wildcard Django — khớp mọi subdomain. Nhờ vậy `y2mate.kaizan.io.vn`, `snaptik.kaizan.io.vn`, `snapsound.kaizan.io.vn` hoạt động mà không cần khai báo từng cái.
+
+Nếu dùng domain khác, thêm vào `DJANGO_ALLOWED_HOSTS`:
+
+```env
+DJANGO_ALLOWED_HOSTS=example.com,.example.com,www.example.com
+```
+
+---
+
+## 6. Cloudflare Tunnel
+
+Tunnel hiện chỉ cần **một** ingress rule trỏ về `localhost:8081`, rồi thêm DNS record cho từng subdomain.
+
+`~/.cloudflared/config.yml`:
+
+```yaml
+tunnel: <tunnel-id>
+credentials-file: /home/<user>/.cloudflared/<tunnel-id>.json
+
+ingress:
+  - hostname: kaizan.io.vn
+    service: http://localhost:8081
+  - hostname: www.kaizan.io.vn
+    service: http://localhost:8081
+  - hostname: y2mate.kaizan.io.vn
+    service: http://localhost:8081
+  - hostname: snaptik.kaizan.io.vn
+    service: http://localhost:8081
+  - hostname: snapsound.kaizan.io.vn
+    service: http://localhost:8081
+  - service: http_status:404
+```
+
+Tạo DNS record:
+
+```bash
+cloudflared tunnel route dns <tunnel-id> y2mate.kaizan.io.vn
+cloudflared tunnel route dns <tunnel-id> snaptik.kaizan.io.vn
+cloudflared tunnel route dns <tunnel-id> snapsound.kaizan.io.vn
+```
+
+Cloudflare đã tự lo HTTPS. Nginx chỉ listen port 80 — **không** cần cert trên máy chủ.
+
+Sau khi thêm subdomain, kiểm tra middleware nhận đúng host:
+
+```bash
+curl -s https://snaptik.kaizan.io.vn/ | grep -o '<title>[^<]*</title>'
+# → <title>SnapTik — TikTok Downloader | ...</title>
+```
+
+---
+
+## 7. Checklist go-live
+
+- [ ] `DJANGO_DEBUG=false`
+- [ ] `DJANGO_SECRET_KEY` là chuỗi ngẫu nhiên mới, không phải key trong repo
+- [ ] `DJANGO_ALLOWED_HOSTS` có domain thật + wildcard subdomain
+- [ ] `DATABASE_URL` trỏ Postgres production (hoặc chấp nhận SQLite trong volume)
+- [ ] `./run.sh start` đã chạy → `migrate` không lỗi
+- [ ] `collectstatic` đã chạy (nằm trong Dockerfile build)
+- [ ] ffmpeg có trong image: `podman exec hataro-web-django ffmpeg -version`
+- [ ] `curl -I https://kaizan.io.vn/static/css/style.css` → `200`
+- [ ] `curl https://kaizan.io.vn/robots.txt` → có 4 dòng `Sitemap:`
+- [ ] `curl https://y2mate.kaizan.io.vn/sitemap.xml` → XML hợp lệ
+- [ ] Submit sitemap vào Google Search Console cho **từng** domain (4 property riêng: kaizan, y2mate, snaptik, snapsound)
+- [ ] Kiểm tra Rich Results: https://search.google.com/test/rich-results với URL từng site (mong đợi `WebApplication` + `HowTo` + `FAQPage`)
+- [ ] `python manage.py createsuperuser` để vào `/admin/`
+
+---
+
+## 8. Troubleshooting
+
+| Triệu chứng | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| CSS 404, trang trắng không style | Chưa `collectstatic` (WhiteNoise đọc `staticfiles/`) | `manage.py collectstatic --noinput` rồi hard refresh |
+| Subdomain trả về site mặc định | Nginx thiếu `proxy_set_header Host $host`; hoặc DNS record chưa tạo | Kiểm tra `default.conf` + `cloudflared tunnel route dns` |
+| SoundCloud báo `404 Track not found` với link còn sống | `client_id` trong cache yt-dlp đã hết hạn / bị thu hồi | Xoá cache: `%LOCALAPPDATA%\yt-dlp\cache\` (Windows) hoặc `~/.cache/yt-dlp/` (Linux), rồi request lại |
+| YouTube báo `Sign in to confirm you're not a bot` | IP server bị YouTube gắn cờ | Dùng cookies: thêm `"cookiefile": "/app/cookies.txt"` vào opts trong `YtDlpService._run_ytdlp`; hoặc đổi IP egress |
+| Chỉ tải được 360p/720p, không có 1080p | Thiếu ffmpeg nên không merge được video+audio | Cài ffmpeg vào image (mục 1) |
+| `You have requested merging... ffmpeg is not installed` | Như trên | Như trên |
+| Gunicorn timeout khi dán playlist dài | Playlist lớn, `--timeout` thấp | Giữ `--timeout 120`; với playlist rất lớn, VIP sẽ chậm hơn |
+| `Invalid HTTP_HOST header` | Host không có trong `ALLOWED_HOSTS` | Thêm domain vào `DJANGO_ALLOWED_HOSTS` |
+| OAuth `redirect_uri_mismatch` | `SOCIAL_REDIRECT_URI` lệch với console | Sửa cho khớp tuyệt đối, kể cả dấu `/` cuối |

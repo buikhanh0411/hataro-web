@@ -1,139 +1,136 @@
-# Hataro Web
+# hataro-web
 
-Portfolio cá nhân + catalog công cụ (showcase, chi tiết, bình luận, thanh toán demo) theo kiến trúc **decoupled fullstack**: Django REST API ở backend và SPA React ở frontend.
+Personal portfolio and a growing collection of free online media tools — all server-rendered by Django, no SPA.
 
----
+The site runs on `kaizan.io.vn` and serves three dedicated downloader properties from the same deployment:
 
-## Kiến trúc
-
-| Thành phần | Stack | Cổng dev |
+| Site | Domain | What it does |
 |---|---|---|
-| `backend/` | Django **6.1.2** + Django REST Framework **3.18.3** (Python **3.15**, venv ở `.venv`) | `http://127.0.0.1:8000` |
-| `frontend/` | Vite **6** + React **19** + TypeScript + Tailwind CSS **v4** | `http://localhost:5173` |
+| **Y2Mate** | `y2mate.kaizan.io.vn` | YouTube → MP4 (up to 4K) / MP3 |
+| **SnapTik** | `snaptik.kaizan.io.vn` | TikTok video without watermark, TikTok audio |
+| **SnapSound** | `snapsound.kaizan.io.vn` | SoundCloud tracks and sets → MP3 |
 
-Hai tiến trình độc lập. **Vite không cấu hình proxy**: frontend gọi API cross-origin qua biến `VITE_API_BASE_URL`, mặc định `http://127.0.0.1:8000` khi dev (`frontend/src/shared/api/client.ts`). Ở production, bản build được phục vụ same-origin qua Nginx nên base URL là rỗng và `/api` được proxy sang Django. Phía Django, `CORS_ALLOW_ALL_ORIGINS` mặc định `true`.
+Each one is also reachable by path on the main domain (`/y2mate/`, `/snaptik/`, `/snapsound/`), in English (default) and Vietnamese (`/vi/...`).
+
+> This repo used to ship a React SPA in `frontend/`. That is gone. Everything is Django templates now — Google gets complete HTML on the first byte, with no JS required to render content.
 
 ---
 
-## Chạy môi trường dev
+## Features
 
-Yêu cầu: **`uv`** (quản lý Python) và **Node.js 20+** kèm npm.
+- **Portfolio** — home page, tool catalogue, tool detail pages with specs / changelogs / comments, about page, light–dark theme toggle.
+- **Three SEO downloader sites** — per-site `<title>`, meta description, keywords, canonical, `hreflang` (en / vi / x-default), OpenGraph, and JSON-LD (`WebApplication` + `HowTo` + `FAQPage`).
+- **Multi-site routing** — one Django app serves all four properties. A middleware maps the `Host` subdomain to the right site and rewrites the path.
+- **yt-dlp extraction engine** — lists real available formats (video resolution, audio bitrate, file size), then streams the chosen stream through the server on download (not a redirect) with a real filename in `Content-Disposition`.
+- **Quality tiers** — guests get 720p unlimited, signed-in free users 1080p with 5 video downloads per UTC day, VIP 4K unlimited. Audio is never capped and never counted. The gate is enforced server-side, so asking the endpoint for a locked `format_id` is a 403.
+- **Playlist support** — YouTube playlists and SoundCloud sets list their tracks; free visitors preview the first 5, VIP unlocks the full list. Track links carry no `format_id`, so the server degrades them to the highest quality the tier allows.
+- **Accounts** — server-rendered login / register / logout on Django sessions, plus a DRF + JWT API under `/api/`.
+- **Bilingual** — English first, Vietnamese under `/vi/`.
+
+---
+
+## Tech stack
+
+- Python 3.14 · Django 6.1.2
+- Gunicorn + WhiteNoise (static files)
+- yt-dlp `2026.10.26` (ffmpeg required for merging/converting)
+- Django REST Framework + SimpleJWT + dj-rest-auth, django-allauth (Google / GitHub OAuth)
+- PostgreSQL via `dj-database-url`, SQLite fallback for local dev
+- Nginx + Podman pod, behind a Cloudflare Tunnel
+
+Full dependency list: `backend/requirements.txt`.
+
+---
+
+## Quick start (Windows / PowerShell)
 
 ```powershell
-# Từ thư mục gốc repo
-.\dev.ps1
+cd backend
+
+# deps (once)
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt   # or: uv sync
+
+# database
+.\.venv\Scripts\python.exe manage.py migrate
+
+# static files — required, WhiteNoise serves from staticfiles/
+.\.venv\Scripts\python.exe manage.py collectstatic --noinput
+
+# optional: admin user
+.\.venv\Scripts\python.exe manage.py createsuperuser
+
+# run
+.\.venv\Scripts\python.exe manage.py runserver
 ```
 
-Script khởi động **cả hai** tiến trình; `Ctrl+C` dừng cả hai.
+Then open:
 
-| Option | Tác dụng |
+- http://localhost:8000/ — portfolio
+- http://localhost:8000/y2mate/ — YouTube downloader
+- http://localhost:8000/snaptik/ — TikTok downloader
+- http://localhost:8000/snapsound/ — SoundCloud downloader
+- http://localhost:8000/vi/y2mate/ — Vietnamese variant
+- http://localhost:8000/admin/ — admin
+
+**If the page loads without CSS**, you skipped `collectstatic`. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#3-bẫy-whitenoise-css-trả-404).
+
+---
+
+## Project layout
+
+```
+backend/
+  config/                  settings, root urls, wsgi
+  apps/
+    downloader/            the three downloader sites
+      services.py          URLValidator · FormatClassifier · YtDlpService · QuotaService
+      streaming.py         upstream fetch + chunked relay + Content-Disposition
+      models.py            DownloadRecord (the daily quota ledger)
+      seo_catalog.py       per-site SEO copy (EN/VI) + JSON-LD builder
+      middleware.py        Host → site_key mapping + path rewrite
+      views.py             SSR views (page, download, sitemap)
+    tools/                 portfolio views, Tool/Comment models, DRF API
+    accounts/              profiles, VIP subscription, SSR auth, JWT API
+  templates/
+    base.html              shared layout
+    portfolio/             home, tools list, tool detail, about
+    downloader/site.html   the downloader page (all three sites)
+    accounts/              login, register
+  static/                  source CSS/JS/SVG — collectstatic copies to staticfiles/
+deploy/hataro-web/         Dockerfiles, nginx config, run.sh
+docs/                      architecture, API, deployment
+```
+
+---
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — request flow, multi-site routing, SEO catalog structure, yt-dlp pipeline
+- [docs/API.md](docs/API.md) — every endpoint with params, responses and error codes
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) — env vars, Podman build, Cloudflare Tunnel, go-live checklist, troubleshooting
+- [docs/ADD_TOOL_TEMPLATE.md](docs/ADD_TOOL_TEMPLATE.md) — template for adding another tool page
+
+---
+
+## Testing
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe manage.py test
+```
+
+Test modules:
+
+| File | Covers |
 |---|---|
-| `-Backend` | Chỉ chạy Django |
-| `-Frontend` | Chỉ chạy Vite |
-| `-Install` | Cài/refresh dependencies (`uv pip install`, `npm install`) |
-| `-Migrate` | Chạy `migrate` trước khi serve |
-| `-NoCollect` | Bỏ qua `collectstatic` |
+| `apps/downloader/tests.py` | SEO catalog + JSON-LD, URL validation, format classification, multi-site/en/vi routing, playlist preview and VIP unlock, the quality gate (403) and daily video quota (429), streaming transport and `Content-Disposition`, download links |
+| `apps/tools/tests.py` | Tool & comment API: pagination, search/tag/paid filters, tags endpoint, comment cooldown, ownership permissions, unique slugs |
+| `apps/accounts/tests.py` | Registration, profile patching, JWT login, social profile sync |
 
-Script tự: tạo/kiểm tra `.venv` ở gốc repo, cài `backend/requirements.txt` khi cần, chạy `collectstatic --noinput` mỗi lần start (tránh lỗi CSS 404 quen thuộc), rồi chạy `runserver 127.0.0.1:8000` và `npm run dev` (tự `npm install` nếu thiếu `node_modules`).
-
-Script **không** copy `backend/.env.example` sang `backend/.env`, vì file mẫu trỏ `DATABASE_URL` vào Postgres/Supabase. Không có `.env` thì Django dùng SQLite local tại `backend/db.sqlite3`.
-
-### Chạy thủ công
-
-```powershell
-# Terminal 1 — backend
-uv pip install --python .\.venv\Scripts\python.exe -r backend\requirements.txt
-.\.venv\Scripts\python.exe backend\manage.py migrate
-.\.venv\Scripts\python.exe backend\manage.py collectstatic --noinput
-.\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
-
-# Terminal 2 — frontend
-cd frontend
-npm install
-npm run dev
-```
-
-> **Đừng chạy `uv sync`.** Repo không khai báo dependency của app trong `pyproject`, nên `uv sync` có thể gỡ mất môi trường. Nguồn sự thật là `backend/requirements.txt`; luôn dùng `uv pip install -r`.
-
-Tạo tài khoản admin: `.\.venv\Scripts\python.exe backend\manage.py createsuperuser` → `http://127.0.0.1:8000/admin/`.
+Tests mock the yt-dlp call — the suite makes no network requests and needs no ffmpeg.
 
 ---
 
-## Tính năng
+## License
 
-- **Trang chủ**: mô phỏng Conway Game of Life lưới **96x96** (`features/hero`) và hiệu ứng hạt tụ thành QrCode để chuyển hướng.
-- **Catalog công cụ**: danh sách + trang chi tiết, gallery ảnh, bảng spec, tabs (nội dung / changelog), bình luận (yêu cầu JWT), modal thanh toán, lọc theo tag và tìm kiếm, phân trang.
-- **Auth**: `django-allauth` + `dj-rest-auth` + SimpleJWT, kèm đăng nhập mạng xã hội Google / GitHub (redirect qua `SOCIAL_REDIRECT_URI`).
-
-### Cấu trúc frontend
-
-Frontend theo hướng **feature-sliced**:
-
-```
-frontend/src/
-├── features/
-│   ├── auth/       # form, context, social callback, api
-│   ├── tools/      # list, detail, gallery, comments, checkout
-│   ├── hero/       # Conway canvas, QR redirect
-│   ├── profile/    # trang hồ sơ người dùng
-│   ├── layout/     # header, footer, nav
-│   └── about/
-├── shared/         # api client, components, utils
-├── data/           # dữ liệu tĩnh dự phòng
-└── i18n/
-```
-
----
-
-## API
-
-| Method | Endpoint | Ghi chú |
-|---|---|---|
-| `GET` | `/api/tools/` | Danh sách (phân trang, `?tag=`, `?is_paid=`, `?search=`, `?ordering=`) |
-| `GET` | `/api/tools/tags/` | Danh sách tag |
-| `GET` | `/api/tools/<slug>/` | Chi tiết công cụ (kèm `images`, `specs`, `changelogs`, `comments`) |
-| `POST` | `/api/tools/<slug>/comments/` | Thêm bình luận (**JWT**) |
-| `DELETE` | `/api/tools/<slug>/comments/<id>/` | Xoá bình luận (**JWT**) |
-| `POST` | `/api/auth/token/` | Lấy access/refresh token |
-| `POST` | `/api/auth/token/refresh/` | Refresh token |
-| `POST` | `/api/auth/register/` | Đăng ký |
-| `GET`/`PATCH` | `/api/auth/me/` | Hồ sơ người dùng hiện tại |
-| `GET` | `/api/auth/social/login/<provider>/` | Redirect sang OAuth provider |
-| `POST` | `/api/auth/social/<provider>/` | Đổi OAuth code lấy JWT |
-| — | `/admin/` | Django admin |
-
-`provider` hiện hỗ trợ `google` và `github`. `/api/products/...` được redirect 301 sang `/api/tools/...` để giữ tương thích.
-
----
-
-## Test & build
-
-```powershell
-# Backend — phải truyền app label, `manage.py test` trơn sẽ tìm ra 0 test
-.\.venv\Scripts\python.exe backend\manage.py test apps
-
-# Frontend
-cd frontend
-npx tsc -b        # typecheck
-npm test          # kiểm tra toàn vẹn dữ liệu (tsx src/data.verify.ts)
-npm run build     # build ra frontend/dist
-```
-
----
-
-## Deploy
-
-Podman rootless, mỗi site là một pod (`deploy/hataro-web/run.sh`):
-
-- **Nginx** phục vụ `frontend/dist` và proxy `/(api|admin)/` sang Django (Gunicorn); `run.sh` chạy `migrate` trước khi start. Port host mặc định `8081`.
-- **Cấu hình** đọc từ `django.env` (mẫu: `deploy/hataro-web/django.env.example`): `DJANGO_SECRET_KEY`, `DJANGO_DEBUG`, `DJANGO_ALLOWED_HOSTS`, `CORS_*`, OAuth keys, `SOCIAL_REDIRECT_URI`. `DATABASE_URL` được thêm khi cần trỏ ra Postgres.
-- **Cloudflare Tunnel** trỏ domain vào `localhost:8081`.
-
----
-
-## Tài liệu
-
-- [`frontend/README.md`](frontend/README.md) — chi tiết kiến trúc frontend, canvas Conway, theming.
-- [`docs/superpowers/specs/`](docs/superpowers/specs/) — bản thiết kế (showcase, store/products, feature-sliced).
-- [`docs/superpowers/plans/`](docs/superpowers/plans/) — kế hoạch triển khai tương ứng.
-- [`deploy/README.md`](deploy/README.md) — ghi chú hạ tầng / tunnel.
+Personal project. Media downloaded through these tools remains the property of its original owners.

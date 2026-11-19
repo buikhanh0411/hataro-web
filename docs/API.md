@@ -1,375 +1,345 @@
-# API Reference
+# API & Routes
 
-Tài liệu tham chiếu cho Django REST API của `hataro-web`. Toàn bộ nội dung dưới đây lấy trực tiếp từ source: `backend/config/urls.py`, `backend/config/settings.py`, `backend/config/handlers.py`, `backend/apps/tools/*`, `backend/apps/accounts/*`.
+Danh sách **toàn bộ** endpoint có trong `config/urls.py`, `apps/downloader/urls.py`, `apps/tools/urls.py`, `apps/accounts/urls.py`.
+Không có endpoint nào khác. Base URL ví dụ dùng `http://127.0.0.1:8000` (dev) hoặc `https://kaizan.io.vn` (prod).
+
+Ba loại bề mặt:
+
+1. **HTML/SSR** — trả `text/html` (downloader dựng HTML bằng `render_to_string` cho trang site, và dùng `HttpResponse` với body chuỗi cho 400/404).
+2. **Sitemap/robots** — `application/xml` / `text/plain`.
+3. **DRF API** — `/api/...`, JSON, có pagination.
+
+Mọi lỗi không khớp route đều rơi vào `config/handlers.py` → **JSON** `{"detail": "..."}` với status 400/403/404/500, kể cả khi client là trình duyệt.
 
 ---
 
-## 1. Base URL
+## 1. Portfolio (HTML)
 
-| Môi trường | Base URL | Ghi chú |
+| Method | Path | Query / Body | Kết quả |
+|---|---|---|---|
+| GET | `/` | — | 200, 4 tool mới nhất (`order`, `-created_at`) |
+| GET | `/tools/` | `q`, `tag`, `page` | 200, phân trang 12/trang |
+| GET | `/tools/<slug>/` | `tab=content\|gallery\|specs\|changelog\|comments` | 200; slug sai → 404 |
+| POST | `/tools/<slug>/` | form `content` | **chỉ khi đã đăng nhập** → 302 `/tools/<slug>/?tab=comments`; ẩn danh → render lại trang, comment bị bỏ qua (không lỗi) |
+| GET | `/about/` | — | 200 |
+| GET | `/theme/toggle/` | `next` | 302 về `next`, set cookie `theme=light\|dark`, `max-age=1 năm`, `SameSite=Lax` |
+| GET/POST | `/login/` | `next`, `username`, `password` | 302 `next` nếu thành công; sai → 200 + câu "Invalid username or password." |
+| GET/POST | `/register/` | `next`, `username`, `email`, `password`, `password2` | 302 nếu tạo được user; lỗi → 200 + message |
+| GET/POST | `/logout/` | `next` | 302 `next` (luôn logout, kể cả GET) |
+| GET | `/robots.txt` | — | `text/plain`, 4 dòng `Sitemap:` |
+| GET | `/sitemap.xml` | — | `application/xml`, portfolio sitemap |
+| GET | `/admin/` | — | Django admin |
+
+`/sitemap.xml` (portfolio) hardcode base `https://kaizan.io.vn` và luôn liệt kê `/`, `/tools/`, `/about/`, + mỗi `/tools/<slug>/`.
+
+`/robots.txt` hardcode:
+
+```text
+User-agent: *
+Allow: /
+
+Sitemap: https://kaizan.io.vn/sitemap.xml
+Sitemap: https://y2mate.kaizan.io.vn/sitemap.xml
+Sitemap: https://snaptik.kaizan.io.vn/sitemap.xml
+Sitemap: https://snapsound.kaizan.io.vn/sitemap.xml
+```
+
+```bash
+curl -s http://127.0.0.1:8000/tools/ | head -c 400
+curl -s "http://127.0.0.1:8000/tools/?q=game&tag=CORE&page=1"
+curl -s -i "http://127.0.0.1:8000/theme/toggle/?next=/tools/"
+```
+
+---
+
+## 2. Downloader (HTML + XML)
+
+`<site_key>` chỉ nhận `y2mate` | `snaptik` | `snapsound`. Giá trị khác → **404 plain text `Not Found`**.
+
+| Method | Path (route-based) | Path (subdomain) | Query | Kết quả |
+|---|---|---|---|---|
+| GET | `/<site_key>/` | `/` | `url` (tuỳ chọn) | 200 HTML. `url` sai/không extract được → **vẫn 200**, lỗi hiện trong `.error-msg` |
+| GET | `/vi/<site_key>/` | `/vi/` | `url` | 200 HTML bản VI |
+| GET | `/<site_key>/download/` | `/download/` | `url` (bắt buộc), `format_id` (tuỳ chọn) | **200** với body là file được stream (chunk 1 MB) và header `Content-Disposition`; xem bảng lỗi bên dưới |
+| GET | `/<site_key>/sitemap.xml` | `/sitemap.xml` | — | `application/xml`, đúng 2 `<url>` (EN + VI) |
+
+Ví dụ subdomain: `GET https://snaptik.kaizan.io.vn/download/?url=...` được middleware rewrite thành `/snaptik/download/`.
+
+`/<site_key>/` với một URL playlist/set (YouTube `/playlist` hoặc URL có `list=` — trừ `/watch`, vốn là video đơn trong playlist; SoundCloud `/sets/`) render **bảng track** thay cho bảng format: khách và user thường thấy 5 track đầu (kèm khối upsell VIP), VIP thấy toàn bộ. Link tải của track không mang `format_id` — endpoint `/download/` tự chọn bản cao nhất còn trong cap của tier.
+
+### Bảng status của `/download/`
+
+| Điều kiện | Status | Body |
 |---|---|---|
-| Dev | `http://127.0.0.1:8000` | Vite (`:5173`) gọi trực tiếp Django, cross-origin |
-| Production | same-origin (base URL rỗng) | Nginx phục vụ `frontend/dist` và proxy `/(api\|admin)/` sang Gunicorn |
+| Thiếu `url` | **400** | plain text `Missing 'url' parameter.` |
+| `site_key` không hợp lệ | **404** | plain text `Not Found` |
+| URL sai format / sai nền tảng | **400** | plain text, message của `URLValidator` |
+| Track bị xoá (yt-dlp ném 404) | **400** | plain text `Track/video not found (404). It may have been deleted or the link is incorrect...` |
+| Private / geo-block (403) | **400** | plain text `Access denied. This content may be private or geo-restricted.` |
+| Không có format nào | **400** | plain text `No downloadable stream found for this URL.` |
+| `format_id` không còn tồn tại (không khớp format nào) | **400** | plain text `That format is no longer available. Please search the link again.` |
+| Upstream lỗi (timeout, non-2xx, DNS/reset) | **400** | plain text `Could not fetch the media file...` — **không** ghi `DownloadRecord`, không 500 |
+| Chất lượng bị khoá: `format_id` vượt cap, hoặc media chỉ có bản trên cap | **403** | **trang site** (`text/html`) + `quota_notice` (`Sign in to download up to 1080p.` cho khách / `This quality requires VIP.` cho user đã đăng nhập) |
+| Hết lượt video trong ngày | **429** | **trang site** (`text/html`) + `quota_notice` `Daily limit reached. Your 5 downloads reset at 00:00 UTC.` |
+| Thành công | **200** | stream file; `Content-Disposition: attachment; filename="..."` (+ `filename*=UTF-8''...` khi tên có ký tự non-ASCII), `Content-Type` copy từ CDN |
 
-CORS: `CORS_ALLOW_ALL_ORIGINS` mặc định `true` (override bằng env cùng tên). Tất cả endpoint nằm dưới prefix `/api/`.
+> Thứ tự kiểm tra: **429 trước 403**. Một user free đã hết lượt mà xin 4K sẽ nhận **429**, không phải 403 — quota cạn là lý do từ chối đầu tiên.
 
-### Redirect tương thích
+Quota **5 video/ngày** chỉ áp cho **user đã đăng nhập, không VIP**, chỉ tính **video**, reset lúc **00:00 UTC**, và chỉ ghi nhận khi upstream mở thành công. Khách (chưa đăng nhập) và VIP không giới hạn lượt; **audio không bao giờ bị tính hay bị cap** (kể cả khi đã hết lượt video).
 
-`/api/products/...` được redirect **301** (permanent) sang `/api/tools/...` — cả `/api/products/` và `/api/products/<path:rest>` (giữ nguyên phần `rest`). Đây chỉ là shim tương thích; dùng path `/api/tools/` cho code mới.
+> Lưu ý: "track deleted" là **400**, không phải 404. Chỉ `site_key` lạ mới trả 404. Chỉ 403/429 trả **trang HTML của site**; 400/404 trả body là chuỗi thuần (Django vẫn gắn `Content-Type: text/html` cho `HttpResponse`, nhưng body không có markup).
+
+```bash
+# Lấy danh sách format (HTML)
+curl -s "http://127.0.0.1:8000/y2mate/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ" | head -c 500
+
+# Tải: ghi body vào sample.mp4, header ra terminal (-D -)
+# Bỏ format_id = "bản tốt nhất mà tier của bạn được phép" (server tự hạ chất lượng nếu cần)
+curl -s -D - -o sample.mp4 \
+  "http://127.0.0.1:8000/y2mate/download/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+# → HTTP/1.1 200 OK
+#   Content-Disposition: attachment; filename="<title_đã_làm_sạch>.mp4"
+#                          (+ filename*=UTF-8''... khi title có ký tự non-ASCII)
+
+# Chỉ định 1 format cụ thể (lấy format_id từ trang HTML ở trên; 18 = 360p mp4, luôn có)
+curl -s -D - -o clip.mp4 \
+  "http://127.0.0.1:8000/y2mate/download/?url=https://www.youtube.com/watch?v=dQw4w9WgXcQ&format_id=18"
+
+# Sitemap của 1 site
+curl -s "http://127.0.0.1:8000/snapsound/sitemap.xml"
+
+# Mô phỏng subdomain bằng Host header (curl)
+curl -s -H "Host: snaptik.kaizan.io.vn" http://127.0.0.1:8000/ | head -c 300
+```
+
+Lỗi 400/404 vì vậy in thẳng message ra terminal; 403/429 thì trả cả trang HTML (dùng `curl -i` để thấy status, hoặc mở bằng browser để thấy notice và khối upsell).
+`GET /<site_key>/` nhận mọi method (GET/POST đều render), nhưng form trong template là `method="get"`.
 
 ---
 
-## 2. Authentication
+## 3. Tools API (DRF)
 
-JWT qua **SimpleJWT**, gửi bằng header:
+Prefix `/api/` (router `DefaultRouter`, basename `tool`). Auth **không bắt buộc** trừ khi ghi chú.
 
-```
-Authorization: Bearer <access_token>
-```
+### 3.1 `GET /api/tools/`
 
-| Cấu hình | Giá trị |
+Query:
+
+| Param | Ý nghĩa |
 |---|---|
-| `ACCESS_TOKEN_LIFETIME` | 1 ngày |
-| `REFRESH_TOKEN_LIFETIME` | 7 ngày |
-| `ROTATE_REFRESH_TOKENS` | `False` (refresh không trả refresh token mới) |
-| `AUTH_HEADER_TYPES` | `("Bearer",)` |
+| `page` | số trang |
+| `page_size` | số item/trang (mặc định **8**, không có `max_page_size`) |
+| `search` | icontains trên `title`, `short_description`, `detailed_content` |
+| `ordering` | `order`, `created_at`, `price` (thêm `-` để giảm dần) |
+| `tag` | `tag__iexact`; giá trị `ALL` bị bỏ qua |
+| `is_paid` | `true`/`1` → chỉ trả phí; còn lại → miễn phí |
 
-`DEFAULT_AUTHENTICATION_CLASSES` = `JWTAuthentication` + `SessionAuthentication` (Session dùng cho Django admin/browsable API).
-
-`REST_FRAMEWORK` **không** đặt `DEFAULT_PERMISSION_CLASSES`, nên DRF dùng mặc định `AllowAny`. Hệ quả: các endpoint đọc tools là **public** (anonymous), chỉ các action ghi bình luận mới yêu cầu đăng nhập.
-
-| Endpoint | Auth |
-|---|---|
-| `GET /api/tools/`, `GET /api/tools/tags/`, `GET /api/tools/<slug>/` | Public |
-| `POST /api/tools/<slug>/comments/` | `IsAuthenticated` |
-| `DELETE /api/tools/<slug>/comments/<id>/` | `IsAuthenticated` |
-| `POST /api/auth/token/`, `POST /api/auth/token/refresh/`, `POST /api/auth/register/` | Public |
-| `GET/PATCH /api/auth/me/` | `IsAuthenticated` |
-| `GET /api/auth/social/login/<provider>/` | Public |
-| `POST /api/auth/social/<provider>/` | Public (đổi OAuth code lấy JWT) |
-
----
-
-## 3. Pagination
-
-Danh sách tools dùng `ToolPagination` (`PageNumberPagination`) với:
-
-- `page_size = 8` (override `PAGE_SIZE = 10` toàn cục)
-- `page_size_query_param = "page_size"` — client có thể tự đặt số item mỗi trang
-- tham số trang: `page` (mặc định của DRF)
-
-Response shape:
+Mặc định sắp xếp `order`, `-created_at`. Response:
 
 ```json
 {
-  "count": 42,
+  "count": 12,
   "next": "http://127.0.0.1:8000/api/tools/?page=2",
-  "previous": null,
-  "results": []
-}
-```
-
-Trang không tồn tại trả **404** `{"detail": "Invalid page."}` (format mặc định của DRF).
-
----
-
-## 4. Endpoints — Tools
-
-`ToolViewSet` là `ReadOnlyModelViewSet` (chỉ có `list` + `retrieve`), `lookup_field = "slug"`.
-
-### 4.1 `GET /api/tools/` — danh sách công cụ
-
-Public. Query params:
-
-| Param | Kiểu | Ý nghĩa |
-|---|---|---|
-| `tag` | string | Lọc `tag__iexact`; `ALL` (không phân biệt hoa thường) = bỏ lọc |
-| `is_paid` | `true`/`1` → `True`, giá trị khác → `False` | Lọc theo `is_paid` |
-| `search` | string | Tìm trong `title`, `short_description`, `detailed_content` |
-| `ordering` | string | Cho phép: `order`, `created_at`, `price` (prefix `-` để giảm dần) |
-| `page` | int | Trang hiện tại |
-| `page_size` | int | Số item mỗi trang |
-
-Mặc định sắp xếp `["order", "-created_at"]` (theo `Tool.Meta.ordering`).
-
-```http
-GET /api/tools/?tag=AI&search=agent&ordering=-price&page=1&page_size=8
-```
-
-```json
-{
-  "count": 3,
-  "next": null,
   "previous": null,
   "results": [
     {
-      "id": 7,
-      "title": "Hataro Agent Kit",
-      "name": "Hataro Agent Kit",
-      "slug": "hataro-agent-kit",
-      "tag": "AI",
+      "id": 1,
+      "title": "SePay Gateway Hub",
+      "name": "SePay Gateway Hub",
+      "slug": "sepay-gateway-hub",
+      "tag": "TOOL",
       "status": "LIVE",
       "status_type": "success",
       "statusType": "success",
       "is_paid": true,
-      "price": 990000,
-      "short_description": "Bộ công cụ agent cho developer.",
-      "github_url": "https://github.com/hataro/agent-kit",
-      "linkText": "990,000 ₫ ↗",
-      "order": 1,
-      "created_at": "2026-10-02T09:15:00+07:00"
+      "price": 299000,
+      "short_description": "Cổng thanh toán tự động VietQR / SePay",
+      "github_url": "",
+      "linkText": "299,000 ₫ ↗",
+      "order": 0,
+      "created_at": "2026-11-01T10:00:00+07:00"
     }
   ]
 }
 ```
 
-> `price` là `DecimalField(decimal_places=0)` nhưng serializer khai báo `IntegerField(read_only=True)`, nên trả về số nguyên. `linkText` sinh động: `"{price:,.0f} ₫ ↗"` nếu `is_paid`, ngược lại `"explore ↗"`.
+`name` và `statusType` là alias cho client cũ; `linkText` = `"{price:,.0f} ₫ ↗"` nếu `is_paid`, ngược lại `"explore ↗"`. **Không có field `url`** — link ngoài lấy từ `github_url`.
 
-### 4.2 `GET /api/tools/tags/` — danh sách tag
-
-Public, **không phân trang**. Trả mảng string, luôn bắt đầu bằng `"ALL"`, phần còn lại là `tag` distinct theo alphabet.
-
-```http
-GET /api/tools/tags/
+```bash
+curl -s "http://127.0.0.1:8000/api/tools/?tag=CORE&is_paid=false&page_size=5"
+curl -s "http://127.0.0.1:8000/api/tools/?search=game&ordering=-price"
 ```
 
-```json
-["ALL", "AI", "FINTECH", "TOOL"]
-```
+### 3.2 `GET /api/tools/<slug>/`
 
-### 4.3 `GET /api/tools/<slug>/` — chi tiết công cụ
-
-Public. `slug` là `SlugField` unique, sinh tự động từ `title` khi tạo (`tool`, `tool-1`, … nếu trùng).
-
-```http
-GET /api/tools/hataro-agent-kit/
-```
+Bao gồm toàn bộ field list + `detailed_content`, `updated_at`, và 4 mảng lồng:
 
 ```json
 {
-  "id": 7,
-  "title": "Hataro Agent Kit",
-  "name": "Hataro Agent Kit",
-  "slug": "hataro-agent-kit",
-  "tag": "AI",
-  "status": "LIVE",
-  "status_type": "success",
-  "statusType": "success",
-  "is_paid": true,
-  "price": 990000,
-  "short_description": "Bộ công cụ agent cho developer.",
-  "detailed_content": "## Tính năng\n- ...",
-  "github_url": "https://github.com/hataro/agent-kit",
-  "order": 1,
-  "created_at": "2026-10-02T09:15:00+07:00",
-  "updated_at": "2026-11-10T14:22:31+07:00",
-  "images": [
-    { "id": 1, "image_url": "https://cdn.example.com/agent-kit.png", "caption": "Dashboard", "order": 0 }
-  ],
-  "specs": [
-    { "id": 1, "spec_key": "Runtime", "spec_value": "Python 3.15", "order": 0 }
-  ],
-  "changelogs": [
-    { "id": 1, "version": "1.2.0", "notes": "Thêm streaming output.", "release_date": "2026-11-01" }
-  ],
-  "comments": [
-    { "id": 15, "author": "hataro", "content": "Rất đáng tiền.", "created_at": "2026-11-12T08:03:44+07:00" }
-  ]
+  "id": 1, "title": "...", "slug": "...", "detailed_content": "...",
+  "images":     [{"id": 1, "image_url": "https://...", "caption": "...", "order": 0}],
+  "specs":      [{"id": 1, "spec_key": "Stack", "spec_value": "Django", "order": 0}],
+  "changelogs": [{"id": 1, "version": "1.0", "notes": "...", "release_date": "2026-10-01"}],
+  "comments":   [{"id": 3, "author": "reviewer", "content": "...", "created_at": "2026-11-02T09:00:00+07:00"}]
 }
 ```
 
-Thứ tự nested: `images`/`specs` theo `["order", "id"]`, `changelogs` theo `["-release_date", "-id"]`, `comments` theo `["-created_at"]` (mới nhất trước). Không có endpoint GET danh sách comment riêng — comment chỉ nằm trong detail serializer.
+| Lỗi | Status | Body |
+|---|---|---|
+| Slug không tồn tại | 404 | `{"detail": "No Tool matches the given query."}` |
 
-### 4.4 `POST /api/tools/<slug>/comments/` — thêm bình luận
-
-`IsAuthenticated`. Body chỉ có một field: `content` (required, `max_length=2000`). Tác giả lấy từ token, không nhận từ body.
-
-```http
-POST /api/tools/hataro-agent-kit/comments/
-Authorization: Bearer <access_token>
-Content-Type: application/json
-
-{ "content": "Rất đáng tiền." }
-```
-
-`201 Created`:
+### 3.3 `GET /api/tools/tags/`
 
 ```json
-{ "id": 16, "author": "hataro", "content": "Rất đáng tiền.", "created_at": "2026-11-18T10:41:09+07:00" }
+["ALL", "CORE", "TOOL", "UTIL"]
 ```
 
-Lỗi nghiệp vụ (từ `CommentService`) trả **400** với key `error`:
+`ALL` được prepend thủ công; phần còn lại là `tag` distinct đã sort.
 
-| Trường hợp | Response |
+### 3.4 `POST /api/tools/<slug>/comments/`
+
+Auth: **bắt buộc** (`IsAuthenticated`, JWT hoặc session).
+
+Body:
+
+```json
+{"content": "Tool rất hữu ích"}
+```
+
+`content` bắt buộc, tối đa 2000 ký tự.
+
+| Case | Status | Body |
+|---|---|---|
+| Thành công | **201** | `{"id": 5, "author": "reviewer", "content": "...", "created_at": "..."}` |
+| Chưa auth | 401 | `{"detail": "Authentication credentials were not provided."}` |
+| `content` rỗng / > 2000 | 400 | `{"content": ["..."]}` |
+| Bình luận trong **10 giây** kể từ comment trước (cooldown toàn cục theo user) | 400 | `{"error": "Vui lòng chờ 10 giây trước khi bình luận tiếp."}` |
+
+Cooldown tính trên **mọi** tool, không phải per-tool (`COMMENT_COOLDOWN_SECONDS = 10` trong `apps/tools/services.py`).
+
+```bash
+TOKEN=$(curl -s -X POST http://127.0.0.1:8000/api/auth/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username":"reviewer","password":"password123"}' | python -c "import sys,json;print(json.load(sys.stdin)['access'])")
+
+curl -s -X POST http://127.0.0.1:8000/api/tools/sepay-gateway-hub/comments/ \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"content":"Great tool"}'
+```
+
+### 3.5 `DELETE /api/tools/<slug>/comments/<comment_id>/`
+
+Auth bắt buộc. Chỉ **chủ comment** hoặc **staff**.
+
+| Case | Status |
 |---|---|
-| `content` rỗng/toàn khoảng trắng | `{"error": "Nội dung bình luận không được để trống."}` |
-| Bình luận trong vòng 10 giây kể từ comment trước | `{"error": "Vui lòng chờ 10 giây trước khi bình luận tiếp."}` |
-| Thiếu `content` / quá 2000 ký tự | `{"content": ["This field is required."]}` (validation của DRF) |
+| Xoá thành công | **204** (không body) |
+| Chưa auth | 401 |
+| Comment của user khác (không staff) | 403 `{"detail": "Bạn chỉ có thể xoá bình luận của mình."}` |
+| Comment không thuộc tool / không tồn tại | 404 |
 
-### 4.5 `DELETE /api/tools/<slug>/comments/<id>/` — xoá bình luận
+### 3.6 Redirect cũ
 
-`IsAuthenticated`. Chỉ **chủ bình luận** hoặc **staff** được xoá.
+| Method | Path | Kết quả |
+|---|---|---|
+| GET | `/api/products/` | **301** → `/api/tools/` |
+| GET | `/api/products/<path:rest>` | **301** → `/api/tools/<path:rest>` |
 
-- `204 No Content` khi thành công (body rỗng)
-- `403` nếu không phải chủ sở hữu và không phải staff: `{"detail": "Bạn chỉ có thể xoá bình luận của mình."}`
-- `404` nếu `comment_id` không thuộc `slug` đó
+(`RedirectView(permanent=True)` — không giữ query string.)
 
 ---
 
-## 5. Endpoints — Auth
+## 4. Accounts API (JWT) + SSR auth
 
-### 5.1 `POST /api/auth/token/` — lấy token
+Prefix `/api/auth/`.
 
-```http
-POST /api/auth/token/
-Content-Type: application/json
+### 4.1 `POST /api/auth/register/` — AllowAny
 
-{ "username": "hataro", "password": "s3cret-pass" }
-```
+Body đầy đủ (ModelSerializer + 3 field bổ sung **bắt buộc**):
 
-```json
-{ "access": "<jwt-access>", "refresh": "<jwt-refresh>" }
-```
-
-### 5.2 `POST /api/auth/token/refresh/`
-
-Body `{"refresh": "<jwt-refresh>"}` → `{"access": "<jwt-access>"}`. Do `ROTATE_REFRESH_TOKENS=False`, refresh cũ vẫn dùng được đến khi hết 7 ngày.
-
-### 5.3 `POST /api/auth/register/` — đăng ký
-
-Public. Tất cả field đều required:
-
-| Field | Ràng buộc |
+| Field | Rule |
 |---|---|
-| `username` | theo model `User` (unique) |
-| `email` | tuỳ chọn ở tầng serializer, lưu vào `User.email` |
-| `password` | min 6 ký tự, write-only |
-| `password_confirm` | phải khớp `password` |
-| `display_name` | 3–50 ký tự (trim) |
-| `date_of_birth` | `YYYY-MM-DD`, không ở tương lai, không cũ hơn 120 năm |
+| `username` | bắt buộc, unique |
+| `email` | tuỳ chọn (blank được), unique nếu có |
+| `password` | write-only, min 6 |
+| `password_confirm` | write-only, min 6, phải khớp `password` |
+| `display_name` | 3–50 ký tự |
+| `date_of_birth` | không ở tương lai, năm ≥ nay−120 (validation ở serializer) |
 | `gender` | `female` \| `male` \| `nonbinary` \| `undisclosed` |
 
-```http
-POST /api/auth/register/
-Content-Type: application/json
-
-{
-  "username": "hataro",
-  "email": "hataro@example.com",
-  "password": "s3cret-pass",
-  "password_confirm": "s3cret-pass",
-  "display_name": "Hataro",
-  "date_of_birth": "1998-04-12",
-  "gender": "male"
-}
-```
-
-`201 Created` — trả user kèm cặp token (đăng ký xong dùng được ngay):
+Response **201**:
 
 ```json
 {
   "user": {
-    "id": 5, "username": "hataro", "email": "hataro@example.com",
-    "first_name": "", "last_name": "", "avatar_url": "", "bio": "",
-    "display_name": "Hataro", "date_of_birth": "1998-04-12", "gender": "male"
+    "id": 7, "username": "newbie", "email": "a@b.c",
+    "first_name": "", "last_name": "",
+    "avatar_url": "", "bio": "", "display_name": "Người Mới",
+    "date_of_birth": "2000-01-01", "gender": "male"
   },
-  "tokens": { "refresh": "<jwt-refresh>", "access": "<jwt-access>" }
+  "tokens": {"refresh": "eyJ...", "access": "eyJ..."}
 }
 ```
 
-> Khác với `/token/`, token ở đây nằm trong object `tokens`.
+Lỗi 400 ví dụ: `{"password": ["Mật khẩu xác nhận không khớp."]}`, `{"date_of_birth": ["Ngày sinh không thể ở tương lai."]}`, `{"username": ["A user with that username already exists."]}`.
 
-### 5.4 `GET` / `PATCH /api/auth/me/` — hồ sơ hiện tại
+### 4.2 `GET|PATCH /api/auth/me/` — IsAuthenticated
 
-`IsAuthenticated`. `GET` trả `UserSerializer` (cùng shape `user` ở trên).
+`GET` → object user (shape như trên). `PATCH` → nhận `display_name` (≥3, ≤50), `avatar_url` (http/https, blank ok), `bio` (≤500), `date_of_birth` (≤ hôm nay, null ok), `gender`. Trả object user sau cập nhật. Chưa auth → **401**.
 
-`PATCH` nhận các field tuỳ chọn, lưu vào `UserProfile` (không đổi `username`/`email`):
-
-| Field | Ràng buộc |
-|---|---|
-| `display_name` | 3–50 ký tự |
-| `avatar_url` | URL `http`/`https`, cho phép rỗng |
-| `bio` | ≤ 500 ký tự, cho phép rỗng |
-| `date_of_birth` | `YYYY-MM-DD` hoặc `null`, không ở tương lai |
-| `gender` | như trên, cho phép rỗng |
-
-```http
-PATCH /api/auth/me/
-Authorization: Bearer <access_token>
-Content-Type: application/json
-
-{ "display_name": "Hataro Dev", "bio": "Build tools." }
+```bash
+curl -s http://127.0.0.1:8000/api/auth/me/ -H "Authorization: Bearer $TOKEN"
+curl -s -X PATCH http://127.0.0.1:8000/api/auth/me/ \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"display_name":"Hataro","bio":"builder"}'
 ```
 
-Trả `200` với `UserSerializer` đã cập nhật.
+### 4.3 `POST /api/auth/token/` và `POST /api/auth/token/refresh/`
 
-### 5.5 Social login
+SimpleJWT mặc định.
 
-| Endpoint | Mô tả |
-|---|---|
-| `GET /api/auth/social/login/<provider>/` | Redirect (302) sang trang authorize của provider với `client_id`, `redirect_uri=SOCIAL_REDIRECT_URI`, `scope`, `state=<provider>` |
-| `POST /api/auth/social/<provider>/` | Nhận `{"code": "...", "callback_url": "..."}` (chuẩn dj-rest-auth `SocialLoginView`), trả JWT kèm `user` |
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/auth/token/ \
+  -H "Content-Type: application/json" -d '{"username":"u","password":"p"}'
+# → {"refresh": "...", "access": "..."}   (access 1 ngày, refresh 7 ngày)
 
-`provider` ∈ `google`, `github`. Provider lạ → `400 {"error": "Provider không được hỗ trợ."}`. Thiếu client_id → `503 {"error": "Chưa cấu hình <provider> OAuth."}`. Lỗi OAuth → `400 {"detail": "Đăng nhập thất bại: ..."}`.
-
----
-
-## 6. Error format
-
-DRF exception chuẩn trả `{"detail": "..."}` (401/403/404) hoặc map field → mảng message (400 validation), ví dụ:
-
-```json
-{ "content": ["Ensure this field has no more than 2000 characters."] }
+curl -s -X POST http://127.0.0.1:8000/api/auth/token/refresh/ \
+  -H "Content-Type: application/json" -d '{"refresh":"..."}'
+# → {"access": "..."}
 ```
 
-Các handler toàn cục (`backend/config/handlers.py`) áp dụng khi request **không tới được view** (URL sai, exception không bắt, v.v.). Chúng trả JSON nếu `path` bắt đầu bằng `/api/` hoặc header `Accept` bắt đầu bằng `application/json`; ngược lại trả message tiếng Anh.
+Sai thông tin → **401** `{"detail": "No active account found with the given credentials"}`.
 
-| Status | Handler | JSON khi gọi từ `/api/` |
+### 4.4 Social login
+
+| Method | Path | Kết quả |
 |---|---|---|
-| 400 | `bad_request` | `{"detail": "Yêu cầu không hợp lệ."}` |
-| 403 | `permission_denied` | `{"detail": "Không có quyền truy cập."}` |
-| 404 | `not_found` | `{"detail": "Không tìm thấy endpoint: <METHOD> <path>"}` |
-| 500 | `server_error` | `{"detail": "Lỗi máy chủ."}` |
+| GET | `/api/auth/social/login/<provider>/` | **302** sang trang authorize của provider (`provider ∈ google, github`); provider lạ → 400; chưa cấu hình `client_id` → **503** `{"error": "Chưa cấu hình <provider> OAuth."}` |
+| POST | `/api/auth/social/google/` | Body `{"access_token": "..."}` hoặc `{"code": "..."}` (dj-rest-auth `SocialLoginView`) → JWT + `user` |
+| POST | `/api/auth/social/github/` | như trên |
 
-Lưu ý: `handler400` của Django chỉ kích hoạt khi `DEBUG = False`; với `DEBUG=true` (mặc định) Django trả trang traceback HTML cho lỗi 500.
+`GET .../social/login/google/` dựng URL authorize với `redirect_uri=settings.SOCIAL_REDIRECT_URI`, `state=provider`, Google thêm `access_type=online&prompt=select_account`.
+
+Nếu OAuth2 exchange lỗi → **400** `{"detail": "Đăng nhập thất bại: ..."}`.
+
+### 4.5 SSR auth
+
+`/login/`, `/register/`, `/logout/` (mục 1) dùng **session**, không liên quan JWT. Session cookie cũng được chấp nhận ở `/api/` vì `SessionAuthentication` nằm trong `DEFAULT_AUTHENTICATION_CLASSES`.
 
 ---
 
-## 7. Ví dụ: authenticate rồi post comment
+## 5. Bảng trạng thái tổng hợp
 
-PowerShell:
-
-```powershell
-$api = "http://127.0.0.1:8000"
-
-# 1. Lấy access token
-$tokens = Invoke-RestMethod -Method Post -Uri "$api/api/auth/token/" `
-  -ContentType "application/json" `
-  -Body (@{ username = "hataro"; password = "s3cret-pass" } | ConvertTo-Json)
-
-# 2. Post comment kèm Bearer token
-$headers = @{ Authorization = "Bearer $($tokens.access)" }
-Invoke-RestMethod -Method Post -Uri "$api/api/tools/hataro-agent-kit/comments/" `
-  -Headers $headers -ContentType "application/json" `
-  -Body (@{ content = "Rất đáng tiền." } | ConvertTo-Json)
-```
-
-`curl`:
-
-```bash
-ACCESS=$(curl -s -X POST http://127.0.0.1:8000/api/auth/token/ \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"hataro","password":"s3cret-pass"}' | jq -r .access)
-
-curl -i -X POST http://127.0.0.1:8000/api/tools/hataro-agent-kit/comments/ \
-  -H "Authorization: Bearer $ACCESS" \
-  -H 'Content-Type: application/json' \
-  -d '{"content":"Rất đáng tiền."}'
-```
-
-Xoá comment vừa tạo (dùng `id` trong response):
-
-```bash
-curl -i -X DELETE http://127.0.0.1:8000/api/tools/hataro-agent-kit/comments/16/ \
-  -H "Authorization: Bearer $ACCESS"
-```
+| Status | Xuất hiện ở |
+|---|---|
+| 200 | mọi trang HTML; `/<site>/download/` (stream file đính kèm); `/api/tools/`, `/api/tools/<slug>/`, `/api/tools/tags/`, `/api/auth/me/`, token |
+| 201 | `POST /api/tools/<slug>/comments/`, `POST /api/auth/register/` |
+| 204 | `DELETE .../comments/<id>/` |
+| 301 | `/api/products/...` |
+| 302 | `/login/`, `/register/`, `/logout/`, `/theme/toggle/`, social login redirect |
+| 400 | downloader: thiếu/sai `url`, validator, track bị xoá, private/geo, không có format, `format_id` không khớp, upstream lỗi (plain text); comment rỗng/cooldown; register/PATCH sai dữ liệu; social exchange lỗi |
+| 401 | API thiếu/sai JWT |
+| 403 | `/<site>/download/`: chất lượng bị khoá (trang site + `quota_notice`); xoá comment của người khác; DRF permission |
+| 404 | slug tool không tồn tại; comment không thuộc tool; `<site_key>` lạ (plain text) |
+| 429 | `/<site>/download/`: hết lượt video trong ngày (trang site + `quota_notice`) |
+| 500 | handler JSON `{"detail": "Lỗi máy chủ."}` |

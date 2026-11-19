@@ -1,168 +1,312 @@
-# Kiến trúc `hataro-web`
+# Kiến trúc hataro-web
 
-Mô tả cách repo được lắp ráp thực tế, bám theo source. Tham chiếu endpoint chi tiết: `docs/API.md`.
+Tài liệu mô tả **đúng trạng thái code hiện tại** (Pure Django SSR, không còn React SPA).
+Mọi thông tin dưới đây đọc trực tiếp từ `backend/`, không phải thiết kế mong muốn.
 
 ---
 
-## 1. Tổng quan
+## 1. Sơ đồ tầng
 
-**Decoupled fullstack**: Django REST API + SPA React (Vite), hai tiến trình độc lập, không template Django nào phục vụ HTML cho SPA.
+```mermaid
+flowchart TB
+    CF["Cloudflare Tunnel<br/>kaizan.io.vn + y2mate./snaptik./snapsound."]
+    NG["Nginx container<br/>listen 80, port host 8081"]
+    GU["Gunicorn (2 workers, timeout 120)<br/>config.wsgi"]
+    MW["Middleware chain<br/>CORS → Security → MultiSiteHost → WhiteNoise → ... → Auth"]
+    subgraph Apps["Django apps"]
+        DL["apps.downloader<br/>SEO pages + yt-dlp"]
+        TL["apps.tools<br/>portfolio SSR + DRF API"]
+        AC["apps.accounts<br/>SSR auth + JWT/allauth"]
+    end
+    DB[("DATABASE_URL<br/>Postgres/Supabase hoặc SQLite")]
+    CDN["CDN gốc<br/>googlevideo / tiktok / soundcloud"]
+
+    CF --> NG --> GU --> MW
+    MW --> DL
+    MW --> TL
+    MW --> AC
+    DL --> DB
+    TL --> DB
+    AC --> DB
+    DL -.->|"stream byte qua server"| CDN
+```
+
+Điểm cần nhớ:
+
+- **Không có frontend build**. `deploy/hataro-web/nginx/Dockerfile` chỉ copy `default.conf`, không build React.
+- Toàn bộ HTML do Django render bằng `django.template.loader.render_to_string` + `HttpResponse`, **không** dùng `render()` (trừ admin).
+- Portfolio không phải app riêng: view nằm ở `backend/apps/tools/web_views.py`, template ở `backend/templates/portfolio/`.
+
+---
+
+## 2. Cấu trúc thư mục backend
+
+```
+backend/
+├── config/
+│   ├── settings.py        # env loader tự viết (_load_env_file), ALLOWED_HOSTS, REST_FRAMEWORK, SIMPLE_JWT
+│   ├── urls.py            # thứ tự URL QUAN TRỌNG (xem §3)
+│   ├── handlers.py        # handler400/403/404/500 → luôn trả JSON
+│   └── wsgi.py / asgi.py
+├── apps/
+│   ├── downloader/        # middleware.py, seo_catalog.py, services.py, streaming.py, models.py, views.py, urls.py
+│   ├── tools/             # models, views (DRF), web_views (SSR), services, serializers, admin, seed_tools
+│   └── accounts/          # models (UserProfile, VipSubscription), views (JWT/allauth), web_views (SSR)
+├── templates/             # base.html, portfolio/, downloader/site.html, accounts/
+├── static/                # css/style.css, img/logo.jpg  (CHỈ 2 file)
+└── staticfiles/           # output của collectstatic (bị .gitignore, WhiteNoise serve từ đây)
+```
+
+`settings.py` chèn `BASE_DIR / "apps"` vào `sys.path`, nên import là `apps.downloader...`, không phải `backend.apps...`.
+
+---
+
+## 3. Multi-site routing
+
+### 3.1 Subdomain rewriting — `apps/downloader/middleware.py`
+
+`MultiSiteHostMiddleware` (đặt **sau** `SecurityMiddleware`, **trước** `WhiteNoiseMiddleware`):
+
+```python
+DOWNLOADER_SUBDOMAINS = {key: key for key in SITE_KEYS}   # y2mate, snaptik, snapsound
+```
+
+Với mỗi request:
+
+1. `host = request.get_host().split(":")[0].lower()`
+2. Nếu `host.startswith(sub_key + ".")` → set:
+   - `request.downloader_site_key = sub_key`
+   - `request.downloader_base_domain = host[len(sub_key)+1:]` (vd `kaizan.io.vn`)
+3. Rewrite **chỉ 4 path chính xác**:
+
+| Path nhận vào | `path_info` sau rewrite |
+|---|---|
+| `/` | `/{site_key}/` |
+| `/vi/` | `/vi/{site_key}/` |
+| `/download/` | `/{site_key}/download/` |
+| `/sitemap.xml` | `/{site_key}/sitemap.xml` |
+
+Mọi path khác **không** bị rewrite (`/y2mate/`, `/login/`, `/tools/` giữ nguyên).
+
+Ví dụ: `GET https://snaptik.kaizan.io.vn/` → `path_info = /snaptik/` → `downloader_site_view(site_key="snaptik")`.
+
+### 3.2 Route-based song song
+
+Cùng một view phục vụ cả hai kiểu truy cập:
+
+```python
+# apps/downloader/urls.py
+path("vi/<str:site_key>/", views.downloader_site_view, {"lang": "vi"}, name="site-vi"),
+path("<str:site_key>/", views.downloader_site_view, name="site"),
+path("<str:site_key>/download/", views.downloader_download_view, name="download"),
+path("<str:site_key>/sitemap.xml", views.downloader_sitemap_view, name="sitemap"),
+```
+
+→ `https://kaizan.io.vn/snaptik/`, `/vi/snaptik/`, `/snaptik/download/`, `/snaptik/sitemap.xml` đều hoạt động.
+
+### 3.3 Subdomain thắng path
+
+`views._resolve_site_key()`:
+
+```python
+sub = getattr(request, "downloader_site_key", None)
+return sub if sub else site_key
+```
+
+Hệ quả (hành vi thật, không phải bug đã sửa): trên `snaptik.kaizan.io.vn`, truy cập `/y2mate/` vẫn render **SnapTik** (vì subdomain override), nhưng URL trên thanh địa chỉ là `/y2mate/`. Dropdown "☰ Tools" trong `downloader/site.html` dùng link tuyệt đối `/y2mate/`, `/snaptik/`, `/snapsound/` nên **không chuyển site được khi đang ở subdomain** — chỉ có tác dụng ở domain gốc (route-based).
+
+Tương tự, `_SiteUrlBuilder.site_path()` trả `"/"` hoặc `"/vi/"` khi request đến từ subdomain, và `"/{site_key}/"` khi route-based. Vì vậy canonical/hreflang/sitemap tự đúng theo từng kiểu truy cập; form tìm kiếm dùng lại chính giá trị này làm `action`, để trang từ chối (403/429) không submit ngược vào endpoint tải.
+
+### 3.4 Thứ tự URL trong `config/urls.py`
+
+```
+1. admin/
+2. login/ register/ logout/                      ← SSR auth
+3. api/auth/  api/  api/products/*               ← API + redirect cũ
+4. robots.txt  sitemap.xml                       ← SEO files
+5. theme/toggle/
+6. tools/<slug:slug>/   tools/   about/          ← portfolio
+7. include('apps.downloader.urls')               ← /vi/<site>/ , /<site>/ ...
+8. '' home_view                                  ← path rỗng
+```
+
+**Vì sao portfolio phải đứng trước downloader include:** pattern `path("<str:site_key>/")` khớp *mọi* path một-segment như `/tools/`, `/about/`. Nếu include downloader đứng trước, `/tools/` sẽ vào `downloader_site_view` với `site_key="tools"` → trả plain-text **404 "Not Found"**. Comment trong code ghi đúng lý do này.
+
+`/sitemap.xml` (mục 4) đứng **trước** include downloader, nên trên domain gốc nó trả portfolio sitemap. Trên subdomain, middleware đã rewrite thành `/{site_key}/sitemap.xml` nên rơi vào downloader sitemap. Hai route không giẫm nhau vì path khác nhau.
+
+`path('', home_view)` đặt cuối: `include('apps.downloader.urls')` không có pattern rỗng nên `/` rơi xuống home.
+
+`api/products/` và `api/products/<path:rest>` là `RedirectView(... permanent=True)` → **301** sang `/api/tools/`.
+
+---
+
+## 4. `seo_catalog.py` — dữ liệu SEO per-site
+
+`SITE_KEYS = ("y2mate", "snaptik", "snapsound")`, catalog lồng `SEO_CATALOG[site_key][lang]` với `lang ∈ {"en","vi"}`.
+
+Key thật trong mỗi entry (đủ 24 key, cả EN và VI):
+
+| Key | Kiểu | Dùng ở đâu |
+|---|---|---|
+| `key`, `brand`, `badge`, `platform_name`, `accent_color`, `subdomain` | str | header + CSS variable `--accent` |
+| `title` | str | `<title>`, og/twitter title |
+| `meta_description` | str | meta description, og description |
+| `keywords` | list[str] | `<meta name="keywords">` (join `, `) |
+| `h1`, `subtitle` | str | hero |
+| `placeholder`, `cta_button`, `supported_hint` | str | form search |
+| `features_title`, `features` | str, list[{title, desc}] | grid 2 cột |
+| `steps_title`, `steps` | str, list[{name, text}] | `<ol class="steps-list">` + HowTo JSON-LD |
+| `faq_title`, `faqs` | str, list[{q, a}] | FAQ block + FAQPage JSON-LD |
+| `seo_article_title`, `seo_article_body` | str | khối article cuối trang |
+
+Hàm:
+
+- `get_site_seo(site_key, lang)` — normalize: site lạ → `"y2mate"`, lang lạ → `"en"`. Không bao giờ raise.
+- `build_site_json_ld(site_key, lang, canonical_url)` → list 3 schema `WebApplication`, `HowTo`, `FAQPage` (test khẳng định đúng 3 `@type` này).
+
+JSON-LD được `json.dumps(..., ensure_ascii=False)` trong view và nhét vào `<script type="application/ld+json">{{ json_ld_json|safe }}</script>`.
+
+---
+
+## 5. Luồng yt-dlp
+
+### 5.1 Thành phần (`apps/downloader/services.py`)
 
 ```mermaid
 flowchart LR
-    B[Browser / SPA] -->|dev 5173| V[Vite]
-    B -->|prod 8081| N[Nginx]
-    V -->|fetch cross-origin, CORS| D[Django /api]
-    N -->|proxy_pass :8000| D
-    N -->|frontend/dist| B
-    D --> DB[(SQLite / Postgres)]
+    U["user URL"] --> V["URLValidator.validate(raw, site_key)"]
+    V -->|"scheme/http(s) + domain allowlist"| Y["YtDlpService._run_ytdlp()<br/>skip_download=True"]
+    Y -->|"info dict"| C["FormatClassifier.classify()"]
+    C --> F["MediaFormatter<br/>duration / size / filename"]
+    F --> O["{'title','uploader','duration_display',<br/>'video_formats'[:8],'audio_formats'[:6]}"]
 ```
 
-Dev: SPA fetch thẳng `http://127.0.0.1:8000` qua `API_BASE_URL` (`shared/api/client.ts`), không có Vite proxy. Prod: `API_BASE_URL` rỗng → same-origin `/api/...`.
+- **`PLATFORM_DOMAINS`** — allowlist theo site: `y2mate` ↔ youtube.com/youtu.be/m.youtube.com/music.youtube.com/youtube-nocookie.com; `snaptik` ↔ tiktok.com + vm/vt/m; `snapsound` ↔ soundcloud.com + on.soundcloud.com + snd.sc. So khớp: `host == d` hoặc `host.endswith("." + d)`.
+- **`URLValidator`** — `validate()` raise `DownloaderError` với 3 message cố định: rỗng → *"Please enter a valid media link."*; sai format → *"Invalid URL format. Link must start with https://"*; sai nền tảng → *"Unsupported link for this tool..."*. `is_playlist_url()` nhận diện `list=`//`/playlist` (y2mate) và `/sets/` (snapsound), TikTok luôn `False`.
+- **`FormatClassifier`** — tách `video_formats` / `audio_formats`:
+  - video: `vcodec != "none"` **và** site ≠ snapsound; effective height = `min(width, height)` khi cả hai dương (để video dọc 9:16 như `720x1280` hoặc `1080x1920` vẫn đúng bậc 720p/1080p); `no_watermark` chỉ đúng với snaptik khi format_note/format_id không chứa watermark/wm; quality label theo height (4K UHD / 2K QHD / 1080p Full HD / 720p HD / `{h}p` / "HD MP4").
+  - audio: `acodec != "none"` **hoặc** site == snapsound; bitrate `round(abr or tbr)` mặc định 128; ext `mp3`/`mpeg` → `MP3`.
+  - dedup theo `(quality, ext, has_audio)` / `(quality, ext)`; video sort ưu tiên has_audio → no_watermark → height giảm dần; audio sort bitrate giảm dần.
+- **`YtDlpService`** — orchestrator, opts cố định: `quiet, no_warnings, noplaylist, skip_download, extract_flat` (+ `playlistend` khi cần). Nếu info có `entries` (playlist 1 phần tử) → lấy `entries[0]`. Nếu không classify được format nào nhưng có `info["url"]` → `_fallback_format()` tạo 1 entry MP4 (hoặc MP3 320kbps cho snapsound). Entry MP4 đó lấy `height` từ chính info (`min(width, height)` khi có cả hai) và để **0 khi info không nói gì** — không bao giờ tự gán 720, vì height là ranh giới của quality gate.
+- Giới hạn hiển thị: **8 video**, **6 audio**.
 
----
+### 5.2 Map lỗi của `_run_ytdlp`
 
-## 2. Backend layering
-
-`settings.py` chèn `backend/apps` vào `sys.path` (`BASE_DIR = Path(__file__).resolve().parent.parent`, `sys.path.insert(0, os.path.join(BASE_DIR, 'apps'))`), nên `apps/` là package top-level và app được import với tiền tố `apps.`:
-
-| Nơi khai báo | Giá trị |
+| Chuỗi trong exception | `DownloaderError` message |
 |---|---|
-| `INSTALLED_APPS` | `"apps.accounts"`, `"apps.tools"` |
-| `config/urls.py` | `include('apps.accounts.urls')`, `include('apps.tools.urls')` |
-| `apps/tools/apps.py` / `seed_tools.py` | `name = 'apps.tools'` / `from apps.tools.models import ...` |
-| import nội bộ | `from .models import Tool, ToolComment` |
+| `"404"` | *"Track/video not found (404). It may have been deleted..."* |
+| `"403"` / `"Forbidden"` | *"Access denied. This content may be private or geo-restricted."* |
+| khác | `"Could not extract media: {exc}"` |
 
-`config/urls.py` gắn `handler400/403/404/500` từ `config/handlers.py` (JSON khi path bắt đầu `/api/`) và giữ shim `/api/products/...` → redirect `permanent` sang `/api/tools/...`.
+Đây là so khớp substring trên **text** exception, không dựa vào class của yt-dlp.
 
-Phân chia tầng trong `apps.tools`:
+### 5.3 Luồng tải file — server **relay byte**, không redirect
 
-| Tầng | File | Trách nhiệm |
-|---|---|---|
-| HTTP / permission | `views.py`, `urls.py` | `ToolViewSet` (`ReadOnlyModelViewSet`, `lookup_field="slug"`), `@action`, `permission_classes` |
-| Shape / validation | `serializers.py` | alias `name`←`title`, `statusType`←`status_type`, `linkText` theo `is_paid` |
-| Business rules | `services.py` | cooldown, ownership, queryset tối ưu |
-| Persistence | `models.py` | schema, `Meta.ordering`, sinh slug |
+`downloader_download_view` (`/<site_key>/download/`, subdomain `/download/`):
 
-Ví dụ thật trong `services.py`:
-
-- `ToolService.get_optimized_queryset()` dùng `prefetch_related("images", "specs", "changelogs", "comments__user")`; `list_tools(tag, is_paid)` thêm filter `tag__iexact` / `is_paid`.
-- `CommentService.add_comment()` strip nội dung, từ chối rỗng, chặn nếu đã comment trong `COMMENT_COOLDOWN_SECONDS = 10` (ném `ValueError` → view trả `400 {"error": ...}`); `delete_comment()` chỉ cho chủ comment hoặc `user.is_staff` (sai thì `PermissionDenied` → 403).
-
-`apps.accounts` lo đăng ký, JWT, hồ sơ, OAuth.
-
----
-
-## 3. Data model
-
-`apps.tools` dùng `django.contrib.auth.models.User` mặc định (không custom `AUTH_USER_MODEL`); `apps/accounts` mở rộng bằng `UserProfile` one-to-one.
-
-```mermaid
-erDiagram
-    User ||--o| UserProfile : profile
-    User ||--o{ ToolComment : product_comments
-    Tool ||--o{ ToolImage : images
-    Tool ||--o{ ToolSpec : specs
-    Tool ||--o{ ToolChangelog : changelogs
-    Tool ||--o{ ToolComment : comments
+```
+GET ?url=...&format_id=...
+  ├─ site_key không hợp lệ  → 404 "Not Found"
+  ├─ thiếu url              → 400 "Missing 'url' parameter."
+  ├─ quota = QuotaService.for_request(request)
+  ├─ resolve_download_stream(..., max_height=cap nếu format_id rỗng)  → DownloaderError → 400
+  │     └─ không bản nào ≤ cap → QualityLockedError → 429 (nếu hết lượt) trước 403
+  ├─ hết lượt video trong ngày → 429 (trang site + quota_notice)
+  ├─ kết quả cuối vẫn quá cap   → 403 (trang site + quota_notice)
+  ├─ re-check used_today trước khi mở upstream → 429 nếu request song song vừa dùng hết
+  ├─ streaming.upstream_body()  → DownloaderError / RequestException → 400
+  ├─ transaction.atomic(): khóa row user + re-check quota + record_download(..., is_video=...)
+  └─ attachment_response()      → 200, stream chunk 1MB
 ```
 
-| Model | Field |
-|---|---|
-| `Tool` | `title`, `slug` (unique), `tag`, `status`, `status_type`, `is_paid`, `price`, `short_description`, `detailed_content`, `github_url`, `order`, `created_at`, `updated_at` |
-| `ToolImage` / `ToolSpec` | `tool` FK, `order` và (`image_url`, `caption`) / (`spec_key`, `spec_value`) |
-| `ToolChangelog` | `tool` FK, `version`, `notes`, `release_date` |
-| `ToolComment` | `tool` FK, `user` FK, `content`, `created_at` |
-| `UserProfile` | `user` O2O, `avatar_url`, `bio`, `display_name`, `date_of_birth`, `gender` |
+**Server giữ URL upstream.** `requests.get()` mở stream tới CDN, server đọc rồi ghi lại từng chunk xuống client — URL của CDN **không bao giờ tới browser**. Đây là điều làm cho quality gate có ý nghĩa: ẩn các row trong trang chỉ là ẩn UI, còn gate thật là ở view; nếu client tự dựng `?format_id=...` của 4K thì server vẫn từ chối (403).
 
-- `Tool.slug` `blank=True`; `save()` `slugify(title)` rồi thử `slug`, `slug-1`, ... cho tới khi hết `IntegrityError` (mỗi lần thử bọc `transaction.atomic()`).
-- `price` là `DecimalField(decimal_places=0)` nhưng serializer trả `IntegerField`. `status_type` ∈ `success`/`warning`/`neutral`; `status` là chuỗi tự do (`LIVE`, `BETA`, ...).
-- Model con `ForeignKey(..., on_delete=CASCADE)`. Ordering: `Tool` `["order","-created_at"]`, images/specs `["order","id"]`, changelogs `["-release_date","-id"]`, comments `["-created_at"]`. `gender` là TextChoices `Gender`.
-- Dữ liệu mẫu: `seed_tools` tạo user `hataro`, xoá `Tool` cũ (trừ `--no-flush`) rồi seed 8 dự án kèm spec/changelog/comment; `admin.py` đăng ký `Tool` với inline images/specs/changelogs.
+`YtDlpService.resolve_download_stream()` gọi `extract_media()` đúng **một lần** (khi `format_id` rỗng và user có cap, view truyền thẳng `max_height=quota.max_height` để chọn bản cao nhất trong cap ngay trong một lần chạy `yt-dlp`, không gọi lại lần hai) và trả `{stream_url, filename, ext, title, height, quality, is_video}`. View gate trên `height`/`is_video`, rồi mới stream. `format_id` rỗng = "bản tốt nhất"; `format_id` khác rỗng mà không khớp format nào là **lỗi 400**, không bao giờ fallback (nếu fallback, người dùng có thể xin một format bị khoá và nhận format khác). Nếu bước ghi nhận sau `upstream_body()` gặp lỗi, server đóng `upstream` ngay trước khi ném lỗi.
 
----
+Tên file do `streaming.content_disposition()` dựng, theo cặp RFC 6266:
 
-## 4. Auth flow
+- `filename="..."` — fallback thuần ASCII (ký tự ngoài printable ASCII → `_`, gộp `_` lặp; title toàn non-ASCII thành `download.mp4` chứ không phải `.mp4`).
+- `filename*=UTF-8''...` — tên thật percent-encoded (RFC 5987), **chỉ thêm khi tên thật khác fallback** (tên thuần ASCII chỉ có `filename=`).
 
-`dj-rest-auth` (`TOKEN_MODEL=None`, `USE_JWT=True`, không cookie) + `simplejwt` + `allauth` (Google, GitHub). `SIMPLE_JWT`: access 1 ngày, refresh 7 ngày, `ROTATE_REFRESH_TOKENS=False`, header `Bearer`.
+Thiếu cặp này thì một title tiếng Việt/tiếng Nhật khiến Django RFC 2047-encode **toàn bộ** header, browser không decode `Content-Disposition` và mất luôn `attachment` — file mở inline với tên rác.
 
-| Endpoint (`/api/auth/`) | View / Auth |
-|---|---|
-| `token/`, `token/refresh/` | `TokenObtainPairView`, `TokenRefreshView` (Public) |
-| `register/` | `RegisterView` → `{user, tokens:{access, refresh}}` (Public) |
-| `me/` | `CurrentUserView` GET/PATCH (`IsAuthenticated`) |
-| `social/login/<provider>/` | `SocialLoginRedirectView` → 302 sang provider (Public) |
-| `social/google/`, `social/github/` | `GoogleLogin`, `GitHubLogin` đổi `code` → JWT (Public) |
+Chi tiết transport (`apps/downloader/streaming.py`):
 
-OAuth hai chặng: `SocialAuthButtons` mở `socialLoginUrl(provider)` = `GET /api/auth/social/login/<provider>/`; backend dựng URL authorize với `redirect_uri=SOCIAL_REDIRECT_URI`, `state=provider`. Provider quay về frontend route `/login/callback` (route của `SocialCallbackView`, khớp `SOCIAL_REDIRECT_URI`: mặc định `http://localhost:5173/login/callback`, production `https://kaizan.io.vn/login/callback`). View đọc `code` + `state` rồi `POST /api/auth/social/<provider>/`; `_SafeSocialLoginView` đồng bộ tên/email/avatar từ `SocialAccount.extra_data` vào `User`/`UserProfile` và trả JWT.
+- `CHUNK_SIZE = 1 MiB` — mỗi `iter_content()` đọc 1 MB.
+- `TIMEOUT = (10, 60)` — connect 10s, read 60s.
+- `upstream_body()` gửi `Accept-Encoding: identity` để CDN không nén gzip làm lệch `Content-Length`, và biến **mọi** lỗi transport của riêng bước `requests.get()` (timeout kết nối, DNS, reset, redirect loop, URL hỏng) và non-2xx thành `DownloaderError` → 400, nên các lỗi đó không bao giờ nổi lên thành 500.
+- Read timeout **giữa** `iter_content()` thì không thể thành 400: header đã gửi đi rồi. Client nhận một response 200 bị cắt ngang (đúng như mọi proxy stream khác); `_chunks()` vẫn đóng upstream trong `finally`.
+- `_chunks()` đóng upstream trong `finally`, nên response được close ở **mọi** nhánh thoát, kể cả khi client ngắt giữa stream (Django đóng generator).
+- `Content-Length` được copy từ upstream khi có; `Content-Type` dùng `response.headers.get("Content-Type") or "application/octet-stream"`.
 
-SPA lưu token trong `localStorage` (`features/auth/utils/authStorage.ts`: `saveSession` ghi `hataro_token`, `hataro_provider`, `hataro_profile`) và gửi qua `authHeaders` (`shared/api/client.ts`: `token ? { Authorization: \`Bearer ${token}\` } : {}`). `AuthProvider` đọc `localStorage` lúc mount, nghe event `hataro-auth` + `storage`. SPA chỉ giữ `access`, không dùng refresh token; gặp 401 thì `logout()` xoá session.
+**403/429 không phải plain text:** hai nhánh này render **chính trang site** (`downloader/site.html`) với `quota_notice` trong context — cùng template, không có bảng kết quả, và **không gọi yt-dlp lần hai**. Link Login/Logout và `#vip-upsell` dùng `auth_next` trỏ về trang site kèm `?url=...` chứ không trỏ lại `/download/`. 400/404 vẫn là body text thuần (message) — `HttpResponseBadRequest` chỉ set body + status, không render template.
+
+**Đánh đổi đã chấp nhận:** stream qua server tốn băng thông và giữ worker slot của server (RAM giữ phẳng nhờ chunk 1 MB), và một file 4K có thể vượt `--timeout 120` của Gunicorn (2 worker) — điều mà redirect cũ tránh được. Đó là cái giá để quality gate có hiệu lực và để trả file với tên thật. Ngoài ra vẫn không cần `ffmpeg` để mux, vì URL trả về là stream đã có sẵn.
+
+Link "Download" trong `templates/downloader/site.html` trỏ đúng `/{{ site_key }}/download/?url=...&format_id=...` cho cả format video/audio; link của **track trong playlist** cố ý **không** mang `format_id` — server chọn bản cao nhất trong cap thay vì từ chối.
 
 ---
 
-## 5. Frontend architecture
+## 6. i18n
 
-| Thư mục | Nội dung |
-|---|---|
-| `features/tools/` | `api/toolsApi.ts`, `views/{HomeView,AllToolsView,ToolDetailView}`, `components/*`, `utils/staticToolFallback.ts` |
-| `features/hero/` | `components/{ConwayBox,RedirectBanner}`, `hooks/{useConwaySimulation,useQrRedirect}`, `constants/conwayConstants.ts` |
-| `features/` khác | `auth/` (API, `AuthContext`, storage, view), `profile/`, `layout/` (Header/Nav/Menu/Footer), `about/` |
-| `shared/` | chỉ thứ không biết domain: `api/client.ts`, `components/{Pagination,SocialIcon}`, `utils/text.ts` |
-| `data/` | snapshot `tools.ts`/`social.ts`/`logoMatrix.ts`; `types/` là interface `ToolItem`, `ToolDetailItem`, `ToolCommentItem` |
-
-`i18n/` là `i18next` với resource `vi`/`en` nhúng bundle, lựa chọn lưu ở `sessionStorage`. Mỗi feature export qua `index.ts`; logic gắn domain (tools API, auth storage, canvas engine) nằm trong `features/`.
-
-**Routing + lazy chunking** — `App.tsx` dùng `BrowserRouter`; mọi view cấp trang đều `lazy()` và bọc trong một `<Suspense>` (`const HomeView = lazy(() => import('./features/tools/views/HomeView').then((m) => ({ default: m.HomeView })))`). Route: `/`, `/about`, `/tools`, `/projects`→`/tools`, `/login`, `/login/callback`, `/user-profile`, `/tools/:slug`, `/products/:slug`→`/tools`, `*`→`/`. Chỉ `Header`, `Footer`, `AuthProvider` ở bundle chính. Theme là state `App.tsx`, lưu `hataro_theme`, ghi vào `data-theme`.
-
-**Canvas effects** — `ConwayBox` giữ `Uint8Array(96*96)` trong `gridRef` và `<canvas>` 384×384 (`GRID_SIZE = LOGO_GRID_SIZE = 96`, `CELL_SIZE = 4`):
-
-- `useConwaySimulation`: engine Game of Life, tick khi đủ `TICK_INTERVAL = 85ms`; duyệt 8 ô lân cận với wrap-around `(x + dx + GRID_SIZE) % GRID_SIZE`, luật sống 2–3 / sinh 3. Hash trạng thái để phát hiện dao động; lặp lâu, dân số < 90 hoặc đủ 130 tick thì gieo lại `R_PENTOMINO`/`ACORN`/`GLIDER`/`LWSS`. `handleToggleMode()` chuyển Conway ↔ logo qua `animateSwarm`: particle trỏ tới ô `getLogoMatrix() > 90`, nội suy `ease = 1-(1-progress)^3` trong 550ms.
-- `useQrRedirect`: khi có `redirectTarget`, tạo QR bằng `qrcode` (mức sửa lỗi cao nhất còn giữ `size <= 29`), scale module cho vừa `GRID_SIZE - 6`, `animateSwarm` 700ms sang QR, `setInterval` đếm ngược 10 → `window.open(url)` rồi tan về Conway. `redirectTarget` do `App.tsx` đặt trong `handleSelectTool` (click card ở `ShowcaseGrid`).
-
-`paintAtPointer` cho phép vẽ tay (pointer down/drag); `getLogoMatrix()` giải Base64 một lần và cache.
-
-**Dữ liệu tĩnh / fallback** — `App.tsx` hard-code `DEFAULT_TOOLS` (`data/tools.ts`) cho trang chủ `ShowcaseGrid`, không gọi API; chỉ `/tools` và `/tools/:slug` fetch. `ToolDetailView` lỗi thì gọi `buildStaticToolFallback(slug)`, dựng `ToolDetailItem` từ `DEFAULT_TOOLS` (specs từ `tech`/`tag`/`status`, một changelog giả, ảnh/comment rỗng); có fallback thì hiển thị, không có mới báo 404. `AllToolsView` không có fallback: lỗi → danh sách rỗng.
+- `LANGUAGE_CODE = "en-us"`, `USE_I18N = True`, **nhưng**: không có `LocaleMiddleware`, không có thư mục `locale/`, template không dùng `{% trans %}`.
+- VI được làm **thủ công theo route**: pattern `vi/<str:site_key>/` truyền `{"lang": "vi"}` vào view; chuỗi UI trong `site.html` switch bằng `{% if lang == 'vi' %}`; nội dung dài lấy từ `SEO_CATALOG[key]["vi"]`.
+- `<html lang="{{ lang }}">` + 3 `hreflang`: `en`, `vi`, `x-default` → **x-default luôn trỏ bản EN**.
+- Subdomain: EN = `/`, VI = `/vi/`. Route-based: EN = `/{site}/`, VI = `/vi/{site}/`.
+- Portfolio (`/`, `/tools/`, `/about/`, `/login/`, `/register/`) **chỉ có EN**, không có bản VI.
 
 ---
 
-## 6. Config & môi trường
+## 7. Auth
 
-`settings.py` tự parse `backend/.env` (`_load_env_file`, bỏ qua dòng trống và dòng `#`) rồi `os.environ.setdefault(key, value.strip('"\''))`, nên env thật của container thắng file `.env`:
-
-| Key | Default |
-|---|---|
-| `DJANGO_SECRET_KEY` / `DJANGO_DEBUG` | secret hard-code "insecure"; `"true"` → `DEBUG = True` |
-| `DJANGO_ALLOWED_HOSTS` | `"*"` |
-| `DATABASE_URL` | `sqlite:///<BASE_DIR>/db.sqlite3` |
-| `CORS_ALLOW_ALL_ORIGINS` / `CORS_ALLOWED_ORIGINS` | `"true"` / `""` |
-| `SOCIAL_REDIRECT_URI` / `GOOGLE_*` / `GITHUB_*` | `http://localhost:5173/login/callback` / `""` |
-
-DB: `dj_database_url.parse(url, conn_max_age=600, conn_health_checks=True)` — chung đường cho SQLite và Postgres (`psycopg[binary]`). Static: `STATIC_ROOT = BASE_DIR/"staticfiles"`, storage `whitenoise.storage.CompressedStaticFilesStorage`, `WhiteNoiseMiddleware` ngay sau `SecurityMiddleware`. CORS: `CorsMiddleware` đứng đầu `MIDDLEWARE`.
-
-Production (`deploy/hataro-web/run.sh`, Podman rootless): pod `hataro-web`, host port `8081` → container `80`. Build hai image từ repo root, chạy `migrate`, `seed_tools --no-signal`, rồi Django dưới gunicorn (`config.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 120`) và Nginx. Hai container chung network namespace pod nên Nginx tới được `127.0.0.1:8000`; volume `hataro-web-data` mount `/app/data`. Nginx: `location ~ ^/(api|admin|__debug__)/ { proxy_pass http://127.0.0.1:8000; }` và `location / { root /usr/share/nginx/html; try_files $uri $uri/ /index.html; }` (SPA fallback). `nginx/Dockerfile` multi-stage: `node:22-alpine` (`npm ci` + `npm run build`, `ARG VITE_API_BASE_URL=""`) rồi `nginx:alpine` copy `dist/` sang `/usr/share/nginx/html`. Cloudflare Tunnel trỏ `kaizan.io.vn` → `localhost:8081`.
-
----
-
-## 7. Dev topology
-
-Một `.venv` ở gốc repo do `uv` quản lý; `backend/requirements.txt` là nguồn dependency duy nhất (Docker cũng cài từ file này). `.\dev.ps1` (tuỳ chọn `-Backend`, `-Frontend`, `-Install`, `-Migrate`, `-NoCollect`):
-
-1. `uv venv` + `uv pip install --python .venv\Scripts\python.exe -r backend\requirements.txt` nếu thiếu `.venv` hoặc có `-Install` (không gọi `pip` trực tiếp).
-2. Chỉ cảnh báo nếu thiếu `backend/.env`; thiếu thì Django dùng SQLite `backend/db.sqlite3`.
-3. `-Migrate` → `manage.py migrate --noinput`.
-4. **Luôn** chạy `manage.py collectstatic --noinput` mỗi lần start, trừ `-NoCollect` (comment trong script: tránh lỗi CSS 404 quen thuộc).
-5. `npm install` nếu thiếu `node_modules`.
-6. `Start-Process` `runserver 127.0.0.1:8000` và `npm run dev` (Vite 5173); khối `finally` kill cả hai khi `Ctrl+C`.
-
----
-
-## 8. Sai lệch và rủi ro đã kiểm chứng
-
-| # | Quan sát | Nguồn |
+| Bề mặt | Cơ chế | Ghi chú |
 |---|---|---|
-| 1 | Prod chạy `python:3.14-slim`, dev dùng Python 3.15 | `django/Dockerfile:1` vs `__pycache__/*.cpython-315.pyc`, `README.md` |
-| 2 | `django.env.example` thiếu `DATABASE_URL` dù settings hỗ trợ → chạy theo file mẫu thì dùng SQLite trong volume `/app/data` | `django.env.example`, `settings.py:131-140` |
-| 3 | Không có Vite proxy; dev phụ thuộc `CORS_ALLOW_ALL_ORIGINS=true` | `vite.config.ts`, `settings.py:100-105` |
-| 4 | `run.sh` gọi `seed_tools --no-signal` nhưng command không khai báo argument này; lỗi bị `\|\| true` nuốt → seed im lặng không chạy | `run.sh:39`, `seed_tools.py:230-235` |
-| 5 | Nginx `alias /app/staticfiles/` và `/app/media/` trỏ path của container Django, không volume nào mount vào Nginx; Django image không chạy `collectstatic` | `nginx/default.conf:8-16`, `nginx/Dockerfile`, `django/Dockerfile` |
-| 6 | SPA chỉ giữ `access` trong `localStorage`, không refresh → hết hạn sau 1 ngày phải đăng nhập lại | `authStorage.ts:27`, `CommentSection.tsx` (401 → logout) |
+| SSR (`/login/`, `/register/`, `/logout/`) | Django session (`django.contrib.auth`) | form POST thuần, không JS, `next` param |
+| `/api/` | `JWTAuthentication` + `SessionAuthentication` | JWT access 1 ngày, refresh 7 ngày, `Bearer` |
+| Social | `django-allauth` + `dj_rest_auth` | Google/GitHub, `SOCIAL_REDIRECT_URI` |
+
+- SSR `register_view` tự validate (username/password ≥6/khớp/trùng) rồi `User.objects.create_user(...)` — **không tạo `UserProfile`** (khác API `RegisterSerializer`, có tạo profile + display_name/date_of_birth/gender).
+- `logout_view` chấp nhận cả GET lẫn POST và `logout(request)` ngay → không có CSRF trên GET (rủi ro logout-CSRF, hiện là hành vi thật).
+- `templates/base.html` và `downloader/site.html` chỉ hiển thị username + link Login/Logout, không có trang profile SSR.
+- API `/api/auth/register/` trả luôn cặp JWT trong body (201).
+- `PATCH /api/auth/me/` cập nhật `UserProfile` (display_name ≥3, avatar_url http(s), date_of_birth không tương lai, gender ∈ `Gender`).
+
+---
+
+## 8. Playlist & VIP — trạng thái thật
+
+**Playlist:** `URLValidator.is_playlist_url()` và `YtDlpService.extract_playlist(max_items=5)` dựng `tracks`, `is_truncated`, từ chối TikTok. **Đã nối vào sản phẩm**: `downloader_site_view` gọi `extract_playlist(..., max_items=None if quota.unlimited_playlist else FREE_PLAYLIST_LIMIT)` (hằng số `FREE_PLAYLIST_LIMIT = 5` trong `views.py`), template render bảng track, và mỗi track có link tải. Track link **cố ý không mang `format_id`** — server degrade xuống chất lượng cao nhất còn trong cap thay vì từ chối, nên bản preview miễn phí vẫn dùng được. `is_truncated` bật khối upsell VIP.
+
+**VIP:** `apps/accounts/models.py` có `VipSubscription` (OneToOne `related_name="vip"`), `VipPlan` (`one_time` 6.000đ / `monthly` $3/month), property `is_vip_active` (one_time hết hạn khi `downloads_used >= 1`; monthly theo `expires_at`), method `consume_one_time()`. Migration `0003_vipsubscription.py` đã có.
+
+VIP giờ là **cơ chế thật**, không còn là badge:
+
+| Tier | Cap | Lượt tải | Playlist |
+|---|---|---|---|
+| Khách (chưa đăng nhập) | 720p | không giới hạn | 5 track đầu |
+| Đã đăng nhập, không VIP | 1080p | 5 video / ngày (UTC) | 5 track đầu |
+| VIP | 4K, không cap | không giới hạn | toàn bộ |
+
+- **`QuotaService.for_request()` là nguồn sự thật duy nhất.** Nó trả `DownloadQuota(max_height, remaining, is_vip, unlimited_playlist)`; view, `QualityGate` và template đều chỉ đọc named tuple đó. Hằng số: `GUEST_MAX_HEIGHT = 720`, `FREE_MAX_HEIGHT = 1080`, `VIP_MAX_HEIGHT = 1_000_000`, `DAILY_FREE_VIDEO_LIMIT = 5`.
+- **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
+- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Nó là một `UPDATE ... SET downloads_used = F("downloads_used") + 1 WHERE downloads_used < 1`, nên điều kiện "chưa dùng" nằm ngay trong câu lệnh: hai request đồng thời cùng thấy pass còn hiệu lực thì chỉ request đầu tiêu được, request sau update 0 row. Audio không tiêu lượt VIP.
+- **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view. Video `height <= 0` (không có `bitrate`) bị khoá với mọi tier có cap và chỉ mở cho VIP, đồng bộ với fail-closed ở view; audio (`bitrate` không kèm `height`) luôn mở.
+- **Vẫn không có endpoint mua/kích hoạt** — tạo `VipSubscription` bằng tay trong admin (`DownloadRecord` cũng đã đăng ký admin). Khối upsell trong template chỉ trỏ CTA về `/login/`, nên phía sau không có checkout: VIP hiện phải gán thủ công, chưa phải luồng thanh toán.
+
+---
+
+## 9. Xử lý lỗi
+
+`config/handlers.py` gắn `handler400/403/404/500`. Tất cả đều trả **JSON** (`{"detail": ...}`), kể cả request HTML — tức trang lỗi hiển thị JSON thô cho người dùng cuối. `_wants_json()` chỉ đổi câu chữ (VI/EN), không đổi content type.
+
+Lỗi ở downloader **không** đi qua handler: view tự trả response. 400 (thiếu `url`, validator, track bị xoá, private/geo, không có format, upstream lỗi) và 404 (`site_key` lạ) là plain text (`HttpResponseBadRequest` / `HttpResponse(..., status=404)`). 403 (chất lượng bị khoá) và 429 (hết lượt video trong ngày) render **trang site thật** (`downloader/site.html` + `quota_notice`), status tương ứng.
+
+403 từ `CommentService.delete_comment` là `PermissionDenied` của DRF → 403 JSON của DRF.
+
+---
+
+## 10. Test
+
+153 test, chia: `apps/downloader/tests.py` 122, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
+Tất cả chạy trên SQLite in-memory (`if "test" in sys.argv → NAME=":memory:"`), nên test không bao giờ chạm Postgres/Supabase.
+yt-dlp được mock bằng `unittest.mock.patch` — test **không** gọi mạng.

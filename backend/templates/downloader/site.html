@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ seo.title }}</title>
+    <meta name="description" content="{{ seo.meta_description }}">
+    <meta name="keywords" content="{{ seo.keywords|join:', ' }}">
+    <link rel="canonical" href="{{ canonical }}">
+    {% load static %}
+    <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+    <link rel="icon" type="image/png" href="{% static 'img/favicon-32.png' %}" sizes="32x32">
+    <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
+    {% for hl in hreflangs %}
+    <link rel="alternate" hreflang="{{ hl.lang }}" href="{{ hl.url }}">
+    {% endfor %}
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="{{ seo.title }}">
+    <meta property="og:description" content="{{ seo.meta_description }}">
+    <meta property="og:url" content="{{ canonical }}">
+    <meta property="og:site_name" content="{{ seo.brand }}">
+    <meta property="og:locale" content="{% if lang == 'vi' %}vi_VN{% else %}en_US{% endif %}">
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ seo.title }}">
+    <meta name="twitter:description" content="{{ seo.meta_description }}">
+
+    <!-- JSON-LD Structured Data -->
+    <script type="application/ld+json">{{ json_ld_json|safe }}</script>
+
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --surface: #111111;
+            --surface-2: #1a1a1a;
+            --border: #2a2a2a;
+            --text: #e0e0e0;
+            --text-muted: #888;
+            --accent: {{ seo.accent_color }};
+            --accent-soft: {{ seo.accent_color }}22;
+            --radius: 0;
+            --font: "SF Mono", "Cascadia Code", "Fira Code", monospace;
+        }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: var(--font);
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        .container { max-width: 800px; margin: 0 auto; padding: 0 1rem; width: 100%; }
+
+        /* Header */
+        header {
+            border-bottom: 1px solid var(--border);
+            padding: 1rem 0;
+        }
+        header .container {
+            display: flex; justify-content: space-between; align-items: center;
+        }
+        .brand {
+            font-size: 1.1rem; font-weight: 700; color: var(--accent);
+            letter-spacing: -0.02em;
+            display: inline-flex; align-items: center; gap: 0.55rem;
+        }
+        .brand-avatar {
+            width: 34px; height: 34px; display: block;
+            object-fit: cover;
+            image-rendering: auto;
+        }
+        .badge {
+            font-size: 0.65rem; letter-spacing: 0.08em;
+            color: var(--accent); border: 1px solid var(--accent);
+            padding: 0.15rem 0.5rem; display: inline-block;
+        }
+        .lang-switch { font-size: 0.8rem; }
+        .lang-switch a { margin-left: 0.5rem; }
+
+        /* Nav */
+        .nav-bar {
+            display: flex; align-items: center; gap: 1rem;
+        }
+        .tools-menu {
+            position: relative;
+        }
+        .tools-toggle {
+            background: none; border: 1px solid var(--border);
+            color: var(--text); font-family: var(--font);
+            font-size: 0.75rem; padding: 0.3rem 0.7rem;
+            cursor: pointer; letter-spacing: 0.03em;
+        }
+        .tools-toggle:hover { border-color: var(--accent); color: var(--accent); }
+        .tools-dropdown {
+            display: none; position: absolute; top: calc(100% + 4px); right: 0;
+            background: var(--surface); border: 1px solid var(--border);
+            min-width: 200px; z-index: 100;
+        }
+        .tools-menu:hover .tools-dropdown,
+        .tools-menu:focus-within .tools-dropdown { display: block; }
+        .tools-dropdown a {
+            display: block; padding: 0.6rem 0.9rem;
+            font-size: 0.78rem; color: var(--text);
+            border-bottom: 1px solid var(--border);
+        }
+        .tools-dropdown a:last-child { border-bottom: none; }
+        .tools-dropdown a:hover { background: var(--surface-2); color: var(--accent); text-decoration: none; }
+        .tools-dropdown .active-tool { color: var(--accent); font-weight: 600; }
+        .tools-dropdown .tool-desc {
+            display: block; font-size: 0.65rem; color: var(--text-muted); margin-top: 0.15rem;
+        }
+        .auth-link {
+            font-size: 0.75rem; border: 1px solid var(--accent);
+            color: var(--accent); padding: 0.3rem 0.7rem;
+            text-decoration: none; white-space: nowrap;
+        }
+        .auth-link:hover { background: var(--accent); color: #000; text-decoration: none; }
+        .user-badge {
+            font-size: 0.75rem; color: var(--accent);
+            display: flex; align-items: center; gap: 0.5rem;
+        }
+        .user-badge .username { font-weight: 600; }
+        .user-badge .logout-link {
+            font-size: 0.7rem; color: var(--text-muted);
+            border: 1px solid var(--border); padding: 0.2rem 0.5rem;
+        }
+        .user-badge .logout-link:hover { color: #ff6666; border-color: #ff6666; text-decoration: none; }
+        .vip-tag {
+            font-size: 0.6rem; background: var(--accent);
+            color: #000; padding: 0.1rem 0.35rem;
+            font-weight: 700; letter-spacing: 0.05em;
+        }
+
+        /* Hero */
+        .hero {
+            text-align: center;
+            padding: 3rem 0 2rem;
+        }
+        .hero h1 {
+            font-size: 1.5rem; font-weight: 700;
+            margin-bottom: 0.5rem; letter-spacing: -0.03em;
+        }
+        .hero p { color: var(--text-muted); font-size: 0.85rem; max-width: 560px; margin: 0 auto; }
+
+        /* Search Form */
+        .search-form {
+            margin: 2rem 0;
+        }
+        .search-box {
+            display: flex; gap: 0;
+            border: 1px solid var(--border);
+        }
+        .search-box input {
+            flex: 1; background: var(--surface);
+            border: none; color: var(--text); padding: 0.75rem 1rem;
+            font-family: var(--font); font-size: 0.85rem;
+            outline: none;
+        }
+        .search-box input::placeholder { color: var(--text-muted); }
+        .search-box input:focus { background: var(--surface-2); }
+        .search-box button {
+            background: var(--accent); color: #fff; border: none;
+            padding: 0.75rem 1.5rem; font-family: var(--font);
+            font-size: 0.8rem; font-weight: 600; cursor: pointer;
+            white-space: nowrap;
+        }
+        .search-box button:hover { opacity: 0.9; }
+        .supported-hint {
+            font-size: 0.7rem; color: var(--text-muted);
+            margin-top: 0.5rem; text-align: center;
+        }
+
+        /* Error */
+        .error-msg {
+            background: #331111; border: 1px solid #662222;
+            color: #ff6666; padding: 0.75rem 1rem;
+            font-size: 0.8rem; margin: 1rem 0;
+        }
+
+        /* Results */
+        .results { margin: 2rem 0; }
+        .result-header {
+            display: flex; gap: 1rem; align-items: flex-start;
+            margin-bottom: 1.5rem; padding-bottom: 1rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .result-thumb {
+            width: 160px; height: 90px; object-fit: cover;
+            border: 1px solid var(--border); flex-shrink: 0;
+        }
+        .result-info h2 { font-size: 0.95rem; font-weight: 600; margin-bottom: 0.25rem; }
+        .result-meta { font-size: 0.75rem; color: var(--text-muted); }
+
+        .format-section { margin-bottom: 1.5rem; }
+        .format-section h3 {
+            font-size: 0.8rem; font-weight: 600;
+            color: var(--text-muted); letter-spacing: 0.05em;
+            margin-bottom: 0.5rem; text-transform: uppercase;
+        }
+        .format-table { width: 100%; border-collapse: collapse; }
+        .format-table th {
+            font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em;
+            color: var(--text-muted); text-align: left;
+            padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--border);
+            font-weight: 500;
+        }
+        .format-table td {
+            font-size: 0.8rem; padding: 0.6rem 0.75rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .format-table tr:hover { background: var(--surface); }
+        .dl-link {
+            display: inline-block;
+            font-size: 0.75rem; font-weight: 600;
+            color: var(--accent); border: 1px solid var(--accent);
+            padding: 0.25rem 0.75rem;
+        }
+        .dl-link:hover { background: var(--accent); color: #fff; text-decoration: none; }
+
+        /* Locked formats & quota */
+        .format-row.locked td:not(:last-child) { opacity: .45; }
+        .lock-badge {
+            display: inline-block;
+            font-size: .75rem; letter-spacing: 0.05em; text-transform: uppercase;
+            color: var(--accent); border: 1px solid var(--accent);
+            padding: 2px 8px; border-radius: 4px;
+            text-decoration: none;
+        }
+        .lock-badge:hover { background: var(--accent); color: #fff; text-decoration: none; }
+        .quota-note { font-size: .85rem; opacity: .8; margin-bottom: 0.5rem; }
+
+        /* Content Sections */
+        .content-section {
+            padding: 2.5rem 0; border-top: 1px solid var(--border);
+        }
+        .content-section h2 {
+            font-size: 1.1rem; font-weight: 700; margin-bottom: 1.5rem;
+        }
+
+        /* Features Grid */
+        .features-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+        .feature-card {
+            background: var(--surface); border: 1px solid var(--border);
+            padding: 1.25rem;
+        }
+        .feature-card h3 { font-size: 0.85rem; font-weight: 600; margin-bottom: 0.5rem; }
+        .feature-card p { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; }
+
+        /* Steps */
+        .steps-list { list-style: none; counter-reset: step; }
+        .steps-list li {
+            counter-increment: step;
+            padding: 1rem 1rem 1rem 3.5rem;
+            position: relative;
+            border-left: 1px solid var(--border);
+            margin-left: 1rem;
+        }
+        .steps-list li::before {
+            content: counter(step);
+            position: absolute; left: -0.75rem; top: 0.9rem;
+            width: 1.5rem; height: 1.5rem;
+            background: var(--accent); color: #fff;
+            font-size: 0.75rem; font-weight: 700;
+            display: flex; align-items: center; justify-content: center;
+        }
+        .steps-list li strong { display: block; font-size: 0.85rem; margin-bottom: 0.25rem; }
+        .steps-list li span { font-size: 0.78rem; color: var(--text-muted); }
+
+        /* Playlist results */
+        .playlist-header { margin-bottom: 1.25rem; }
+        .playlist-header h2 { font-size: 1rem; font-weight: 700; margin-bottom: 0.25rem; }
+        .playlist-meta { font-size: 0.75rem; color: var(--text-muted); }
+        .track-row { display: flex; align-items: center; gap: 0.75rem; }
+        .track-index {
+            font-size: 0.7rem; color: var(--text-muted);
+            min-width: 1.5rem; text-align: right;
+        }
+        .vip-upsell {
+            border: 1px solid var(--accent); background: var(--accent-soft);
+            padding: 1rem; margin-top: 1rem;
+        }
+        .vip-upsell h3 { font-size: 0.85rem; margin-bottom: 0.4rem; color: var(--accent); }
+        .vip-upsell p { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.75rem; }
+        .vip-upsell .plans { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+        .vip-upsell .plan {
+            border: 1px solid var(--accent); color: var(--accent);
+            font-size: 0.75rem; padding: 0.35rem 0.75rem; text-decoration: none;
+        }
+        .vip-upsell .plan:hover { background: var(--accent); color: #000; text-decoration: none; }
+
+        /* FAQ */
+        .faq-item {
+            border: 1px solid var(--border);
+            margin-bottom: 0.5rem;
+        }
+        .faq-q {
+            padding: 0.75rem 1rem;
+            font-size: 0.85rem; font-weight: 600;
+            cursor: default; background: var(--surface);
+        }
+        .faq-a {
+            padding: 0.75rem 1rem;
+            font-size: 0.8rem; color: var(--text-muted);
+            border-top: 1px solid var(--border);
+        }
+
+        /* Article */
+        .seo-article h3 { font-size: 0.95rem; margin-bottom: 0.75rem; }
+        .seo-article p { font-size: 0.8rem; color: var(--text-muted); line-height: 1.7; }
+
+        /* Footer */
+        footer {
+            margin-top: auto;
+            border-top: 1px solid var(--border);
+            padding: 1.5rem 0;
+            text-align: center;
+            font-size: 0.7rem; color: var(--text-muted);
+        }
+
+        @media (max-width: 600px) {
+            .features-grid { grid-template-columns: 1fr; }
+            .result-header { flex-direction: column; }
+            .result-thumb { width: 100%; height: auto; }
+            .hero h1 { font-size: 1.2rem; }
+            .search-box { flex-direction: column; }
+            .search-box button { width: 100%; }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <div>
+                <span class="brand">
+                    <img class="brand-avatar" src="{% static 'img/avatar.png' %}" alt="{{ seo.brand }} avatar" width="34" height="34">
+                    {{ seo.brand }}
+                </span>
+                <span class="badge">{{ seo.badge }}</span>
+            </div>
+            <div class="nav-bar">
+                <!-- Language switch -->
+                <div class="lang-switch">
+                    {% for hl in hreflangs %}{% if hl.lang != 'x-default' %}
+                    <a href="{{ hl.url }}"{% if hl.lang == lang %} style="font-weight:700"{% endif %}>{{ hl.lang|upper }}</a>
+                    {% endif %}{% endfor %}
+                </div>
+
+                <!-- Tools dropdown -->
+                <div class="tools-menu">
+                    <button class="tools-toggle" type="button">☰ Tools</button>
+                    <div class="tools-dropdown">
+                        <a href="/y2mate/"{% if site_key == 'y2mate' %} class="active-tool"{% endif %}>
+                            Y2Mate
+                            <span class="tool-desc">YouTube → MP4 / MP3</span>
+                        </a>
+                        <a href="/snaptik/"{% if site_key == 'snaptik' %} class="active-tool"{% endif %}>
+                            SnapTik
+                            <span class="tool-desc">TikTok No Watermark</span>
+                        </a>
+                        <a href="/snapsound/"{% if site_key == 'snapsound' %} class="active-tool"{% endif %}>
+                            SnapSound
+                            <span class="tool-desc">SoundCloud → MP3</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Auth -->
+                {% if request.user.is_authenticated %}
+                <div class="user-badge">
+                    <span class="username">{{ request.user.username }}</span>
+                    {% if is_vip %}<span class="vip-tag">VIP</span>{% endif %}
+                    <a href="/logout/?next={{ auth_next|urlencode }}" class="logout-link">Logout</a>
+                </div>
+                {% else %}
+                <a href="/login/?next={{ auth_next|urlencode }}" class="auth-link">Login</a>
+                {% endif %}
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <div class="container">
+            <!-- Hero -->
+            <div class="hero">
+                <h1>{{ seo.h1 }}</h1>
+                <p>{{ seo.subtitle }}</p>
+            </div>
+
+            <!-- Search Form -->
+            <form class="search-form" method="get" action="{{ search_action }}">
+                <div class="search-box">
+                    <input type="url" name="url" placeholder="{{ seo.placeholder }}"
+                           value="{{ submitted_url }}" required autocomplete="off">
+                    <button type="submit">{{ seo.cta_button }}</button>
+                </div>
+                <p class="supported-hint">{{ seo.supported_hint }}</p>
+            </form>
+
+            {% if error_message %}
+            <div class="error-msg">⚠ {{ error_message }}</div>
+            {% endif %}
+
+            {% if quota_notice %}
+            <div class="error-msg">{{ quota_notice }}</div>
+            {% endif %}
+
+            {% if media %}
+            <!-- Results -->
+            <div class="results">
+                <div class="result-header">
+                    {% if media.thumbnail %}
+                    <img src="{{ media.thumbnail }}" alt="{{ media.title }}" class="result-thumb" loading="lazy">
+                    {% endif %}
+                    <div class="result-info">
+                        <h2>{{ media.title }}</h2>
+                        <p class="result-meta">{{ media.uploader }} · {{ media.duration_display }}</p>
+                    </div>
+                </div>
+
+                {% if media.video_formats %}
+                <div class="format-section">
+                    <h3>{% if lang == 'vi' %}Định Dạng Video{% else %}Video Formats{% endif %}</h3>
+                    {% if remaining is not None %}
+                    <p class="quota-note">
+                        {% if lang == 'vi' %}
+                            Còn {{ remaining }}/{{ daily_limit }} lượt tải hôm nay — làm mới lúc 00:00 UTC
+                        {% else %}
+                            {{ remaining }} of {{ daily_limit }} downloads left today — resets 00:00 UTC
+                        {% endif %}
+                    </p>
+                    {% endif %}
+                    <table class="format-table">
+                        <thead>
+                            <tr>
+                                <th>{% if lang == 'vi' %}Chất lượng{% else %}Quality{% endif %}</th>
+                                <th>{% if lang == 'vi' %}Định dạng{% else %}Format{% endif %}</th>
+                                <th>{% if lang == 'vi' %}Dung lượng{% else %}Size{% endif %}</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fmt in media.video_formats %}
+                            <tr class="format-row{% if fmt.locked %} locked{% endif %}">
+                                <td>{{ fmt.quality }}</td>
+                                <td>{{ fmt.ext }}</td>
+                                <td>{{ fmt.filesize_display }}</td>
+                                <td>
+                                    {% if fmt.locked %}
+                                    <a class="lock-badge"
+                                       href="{% if fmt.unlock_reason == 'vip' and vip_upsell %}#vip-upsell{% else %}/login/?next={{ auth_next|urlencode }}{% endif %}"
+                                       rel="nofollow">
+                                        {% if fmt.unlock_reason == 'vip' %}VIP{% else %}{% if lang == 'vi' %}Đăng nhập{% else %}Login{% endif %}{% endif %}
+                                    </a>
+                                    {% else %}
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id|urlencode }}"
+                                       class="dl-link" rel="nofollow">
+                                        {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
+                                    </a>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+
+                {% if media.audio_formats %}
+                <div class="format-section">
+                    <h3>{% if lang == 'vi' %}Định Dạng Âm Thanh{% else %}Audio Formats{% endif %}</h3>
+                    <table class="format-table">
+                        <thead>
+                            <tr>
+                                <th>{% if lang == 'vi' %}Chất lượng{% else %}Quality{% endif %}</th>
+                                <th>{% if lang == 'vi' %}Định dạng{% else %}Format{% endif %}</th>
+                                <th>{% if lang == 'vi' %}Dung lượng{% else %}Size{% endif %}</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fmt in media.audio_formats %}
+                            <tr>
+                                <td>{{ fmt.quality }}</td>
+                                <td>{{ fmt.ext }}</td>
+                                <td>{{ fmt.filesize_display }}</td>
+                                <td>
+                                    <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id|urlencode }}"
+                                       class="dl-link" rel="nofollow">
+                                        {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
+                                    </a>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% endif %}
+
+                {% if media and vip_upsell %}
+                <div class="vip-upsell" id="vip-upsell">
+                    <h3>
+                        {% if lang == 'vi' %}Mở khóa mọi chất lượng{% else %}Unlock every quality{% endif %}
+                    </h3>
+                    <p>
+                        {% if lang == 'vi' %}
+                            Tải 4K và 2K dành cho thành viên VIP. Mở khóa mọi chất lượng trên tất cả công cụ.
+                        {% else %}
+                            4K and 2K downloads are for VIP members. Unlock every quality across all tools.
+                        {% endif %}
+                    </p>
+                    <div class="plans">
+                        <a class="plan" href="/login/?next={{ auth_next|urlencode }}">
+                            {% if lang == 'vi' %}Nâng cấp VIP{% else %}Upgrade to VIP{% endif %}
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            {% if playlist %}
+            <!-- Playlist results -->
+            <div class="results">
+                <div class="playlist-header">
+                    <h2>{{ playlist.playlist_title }}</h2>
+                    <p class="playlist-meta">
+                        {{ playlist.playlist_uploader }} ·
+                        {% if playlist.is_truncated %}
+                            {% if lang == 'vi' %}
+                                Hiển thị {{ playlist.fetched_count }}/{{ playlist.total_count }} bài
+                            {% else %}
+                                Showing {{ playlist.fetched_count }} of {{ playlist.total_count }} tracks
+                            {% endif %}
+                        {% else %}
+                            {{ playlist.total_count }}
+                            {% if lang == 'vi' %}bài{% else %}tracks{% endif %}
+                        {% endif %}
+                    </p>
+                </div>
+
+                <table class="format-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>{% if lang == 'vi' %}Tên bài{% else %}Track{% endif %}</th>
+                            <th>{% if lang == 'vi' %}Thời lượng{% else %}Duration{% endif %}</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for track in playlist.tracks %}
+                        <tr>
+                            <td class="track-index">{{ forloop.counter }}</td>
+                            <td>
+                                <div class="track-row">
+                                    <span>{{ track.title }}</span>
+                                </div>
+                                <span class="playlist-meta">{{ track.uploader }}</span>
+                            </td>
+                            <td>{{ track.duration_display }}</td>
+                            <td>
+                                <a href="/{{ site_key }}/download/?url={{ track.webpage_url|urlencode }}"
+                                   class="dl-link" rel="nofollow">
+                                    {% if lang == 'vi' %}Tải{% else %}Download{% endif %}
+                                </a>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+
+                {% if vip_upsell %}
+                <div class="vip-upsell" id="vip-upsell">
+                    <h3>{{ seo.playlist.cta }}</h3>
+                    <p>
+                        {% if lang == 'vi' %}
+                            Bản miễn phí chỉ hiển thị {{ free_playlist_limit }} bài đầu tiên trong tổng {{ playlist.total_count }} bài.
+                            Nâng cấp VIP để tải trọn bộ — áp dụng cho mọi công cụ trên site.
+                        {% else %}
+                            The free preview shows only the first {{ free_playlist_limit }} of {{ playlist.total_count }} tracks.
+                            Unlock the full playlist with VIP — valid across every tool on this site.
+                        {% endif %}
+                    </p>
+                    <div class="plans">
+                        <a class="plan" href="/login/?next={{ auth_next|urlencode }}">
+                            {{ remaining_tracks }}+
+                            {% if lang == 'vi' %}bài còn lại{% else %}more tracks{% endif %}
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+
+            <!-- Features -->
+            <div class="content-section">
+                <h2>{{ seo.features_title }}</h2>
+                <div class="features-grid">
+                    {% for feat in seo.features %}
+                    <div class="feature-card">
+                        <h3>{{ feat.title }}</h3>
+                        <p>{{ feat.desc }}</p>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <!-- How-To Steps -->
+            <div class="content-section">
+                <h2>{{ seo.steps_title }}</h2>
+                <ol class="steps-list">
+                    {% for step in seo.steps %}
+                    <li>
+                        <strong>{{ step.name }}</strong>
+                        <span>{{ step.text }}</span>
+                    </li>
+                    {% endfor %}
+                </ol>
+            </div>
+
+            <!-- FAQ -->
+            <div class="content-section">
+                <h2>{{ seo.faq_title }}</h2>
+                {% for faq in seo.faqs %}
+                <div class="faq-item">
+                    <div class="faq-q">{{ faq.q }}</div>
+                    <div class="faq-a">{{ faq.a }}</div>
+                </div>
+                {% endfor %}
+            </div>
+
+            {% if seo.playlist %}
+            <!-- Playlist feature (SEO) -->
+            <div class="content-section">
+                <h2>{{ seo.playlist.title }}</h2>
+                <p class="seo-article-paragraph">{{ seo.playlist.body }}</p>
+                <p class="supported-hint">{{ seo.playlist.hint }}</p>
+            </div>
+            {% endif %}
+
+            <!-- SEO Article -->
+            <div class="content-section seo-article">
+                <h3>{{ seo.seo_article_title }}</h3>
+                <p>{{ seo.seo_article_body }}</p>
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <div class="container">
+            <p>&copy; 2026 {{ seo.brand }} by <a href="https://kaizan.io.vn">Kaizan</a>. All rights reserved.</p>
+        </div>
+    </footer>
+</body>
+</html>

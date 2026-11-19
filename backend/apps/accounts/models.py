@@ -63,10 +63,22 @@ class VipSubscription(models.Model):
         return False
 
     def consume_one_time(self):
-        """Atomically mark a one-time VIP download as used."""
-        if self.plan == VipPlan.ONE_TIME and self.pk is not None:
-            VipSubscription.objects.filter(pk=self.pk, plan=VipPlan.ONE_TIME).update(
-                downloads_used=F("downloads_used") + 1,
-                updated_at=timezone.now(),
-            )
-            self.refresh_from_db(fields=["downloads_used", "updated_at"])
+        """Atomically spend the one-time pass, only if it is still unspent.
+
+        The ``downloads_used < 1`` predicate is what makes this atomic: two
+        concurrent downloads both observe ``is_vip_active`` as true, so the
+        guard has to live in the UPDATE itself. Returns whether this call spent
+        the pass. Leaves ``self`` in sync so a caller can re-read the state.
+        """
+        if self.plan != VipPlan.ONE_TIME or self.pk is None:
+            return False
+        spent = VipSubscription.objects.filter(
+            pk=self.pk,
+            plan=VipPlan.ONE_TIME,
+            downloads_used__lt=1,
+        ).update(
+            downloads_used=F("downloads_used") + 1,
+            updated_at=timezone.now(),
+        )
+        self.refresh_from_db(fields=["downloads_used", "updated_at"])
+        return bool(spent)

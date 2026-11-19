@@ -114,7 +114,9 @@ class QuotaService:
 
             if counts_as_video and authed_user is not None:
                 vip = getattr(authed_user, "vip", None)
-                if vip is not None and vip.plan == VipPlan.ONE_TIME and vip.is_vip_active:
+                if vip is not None and vip.plan == VipPlan.ONE_TIME:
+                    # consume_one_time() owns the "still unspent" predicate, so a
+                    # concurrent request cannot spend the same pass twice.
                     vip.consume_one_time()
 
     @classmethod
@@ -686,11 +688,22 @@ class YtDlpService:
                 "url": info["url"],
             }]
 
+        # No format list: reuse whatever resolution the top-level info carries.
+        # A missing height stays 0 ("unknown"), which the gate treats as over-cap
+        # for capped tiers — never invent a value, or a 4K stream would be
+        # labelled 720p and handed to a guest.
+        width = info.get("width") or 0
+        raw_height = info.get("height") or 0
+        height = (
+            int(min(width, raw_height)) if width > 0 and raw_height > 0 else int(raw_height or 0)
+        )
         return [{
             "format_id": "default",
             "ext": "MP4",
-            "quality": "HD (No Watermark)" if site_key == "snaptik" else "720p HD",
-            "height": 720,
+            "quality": FormatClassifier._video_quality_label(
+                height, site_key == "snaptik"
+            ),
+            "height": height,
             "has_audio": True,
             "no_watermark": site_key == "snaptik",
             "filesize_display": "Auto",

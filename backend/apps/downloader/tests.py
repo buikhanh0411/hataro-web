@@ -402,6 +402,48 @@ class YtDlpServiceTests(TestCase):
             YtDlpService.validate_url("https://soundcloud.com/artist/track", "y2mate")
 
     @patch("apps.downloader.services.yt_dlp.YoutubeDL")
+    def test_fallback_format_never_invents_a_height(self, mock_ydl_cls):
+        """With no format list, an unlabelled stream must stay height 0.
+
+        Labelling it 720p would hand a 4K top-level URL to a guest as "720p HD"
+        and bypass the cap entirely.
+        """
+        info = {
+            "id": "solo",
+            "title": "Single Stream",
+            "webpage_url": "https://www.youtube.com/watch?v=solo",
+            "url": "https://cdn.example.com/solo.mp4",
+        }
+        mock_ydl_cls.return_value.__enter__.return_value.extract_info.return_value = info
+        mock_ydl_cls.return_value.__enter__.return_value.sanitize_info.side_effect = lambda x: x
+
+        media = YtDlpService.extract_media("https://www.youtube.com/watch?v=solo", "y2mate")
+
+        fmt = media["video_formats"][0]
+        self.assertEqual(fmt["height"], 0)
+        self.assertEqual(fmt["quality"], "HD MP4")
+
+    @patch("apps.downloader.services.yt_dlp.YoutubeDL")
+    def test_fallback_format_keeps_the_real_top_level_height(self, mock_ydl_cls):
+        """When the info dict does carry width/height, the fallback reports it."""
+        info = {
+            "id": "solo4k",
+            "title": "Solo 4K",
+            "webpage_url": "https://www.youtube.com/watch?v=solo4k",
+            "url": "https://cdn.example.com/solo4k.mp4",
+            "width": 3840,
+            "height": 2160,
+        }
+        mock_ydl_cls.return_value.__enter__.return_value.extract_info.return_value = info
+        mock_ydl_cls.return_value.__enter__.return_value.sanitize_info.side_effect = lambda x: x
+
+        media = YtDlpService.extract_media("https://www.youtube.com/watch?v=solo4k", "y2mate")
+
+        fmt = media["video_formats"][0]
+        self.assertEqual(fmt["height"], 2160)
+        self.assertEqual(fmt["quality"], "4K UHD")
+
+    @patch("apps.downloader.services.yt_dlp.YoutubeDL")
     def test_extract_media_normalizes_video_and_audio_formats(self, mock_ydl_cls):
         raw_info = {
             "id": "abc123xyz",

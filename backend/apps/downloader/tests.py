@@ -1322,6 +1322,13 @@ class ResultDownloadLinkTests(TestCase):
 
 
 class DownloadPageGateTests(TestCase):
+    @staticmethod
+    def _lock_badge_text(html):
+        """Text of the locked-row badge. Asserting on this rather than the whole
+        page proves the badge copy — the header's auth link also says Login."""
+        tail = html[html.index('class="lock-badge"') :]
+        return tail[tail.index(">") + 1 : tail.index("</a>")].strip()
+
     def _media(self):
         return {
             "id": "abc", "title": "Awesome Synthwave Mix", "uploader": "U", "duration": 210,
@@ -1344,11 +1351,12 @@ class DownloadPageGateTests(TestCase):
 
         html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
 
-        self.assertIn("locked", html)
+        self.assertIn('class="format-row locked"', html)
         self.assertIn("4K UHD", html)
         self.assertIn("/login/", html)
         self.assertIn("format_id=22", html)
         self.assertNotIn("format_id=313", html)
+        self.assertNotIn("downloads left today", html)
 
     @patch("apps.downloader.views.YtDlpService.extract_media")
     def test_free_user_sees_remaining_downloads(self, mock_extract):
@@ -1384,10 +1392,46 @@ class DownloadPageGateTests(TestCase):
 
         self.assertIn('class="format-row locked"', html)
         self.assertIn("4K UHD", html)
-        self.assertIn(">VIP<", html.replace("\n", "").replace(" ", ""))
+        self.assertEqual("VIP", self._lock_badge_text(html))
         self.assertNotIn("format_id=313", html)
         self.assertIn('href="#vip-upsell"', html)
         self.assertIn('id="vip-upsell"', html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_vi_free_user_sees_localised_quota_note(self, mock_extract):
+        user = User.objects.create_user(username="free12", password="password123")
+        self.client.force_login(user)
+        DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/vi/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn("lượt tải", html)
+        self.assertIn(f"Còn {QuotaService.DAILY_FREE_VIDEO_LIMIT - 1}/{QuotaService.DAILY_FREE_VIDEO_LIMIT}", html)
+        self.assertEqual("VIP", self._lock_badge_text(html))
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_quota_note_follows_the_daily_limit_constant(self, mock_extract):
+        """The note must render the constant, not a literal 5 — otherwise the copy
+        silently lies when DAILY_FREE_VIDEO_LIMIT changes."""
+        user = User.objects.create_user(username="free13", password="password123")
+        self.client.force_login(user)
+        DownloadRecord.objects.create(user=user, site_key="y2mate", height=1080, quality="1080p Full HD")
+        mock_extract.return_value = self._media()
+
+        with patch.object(QuotaService, "DAILY_FREE_VIDEO_LIMIT", 7):
+            html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn("6 of 7 downloads left today", html)
+        self.assertNotIn("of 5 downloads left today", html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_vi_guest_sees_localised_login_badge(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/vi/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertEqual("Đăng nhập", self._lock_badge_text(html))
 
     @patch("apps.downloader.views.YtDlpService.extract_media")
     def test_guest_sees_login_badge_and_no_vip_upsell_on_a_video_page(self, mock_extract):
@@ -1395,7 +1439,7 @@ class DownloadPageGateTests(TestCase):
 
         html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
 
-        self.assertIn(">Login<", html.replace("\n", "").replace(" ", ""))
+        self.assertEqual("Login", self._lock_badge_text(html))
         self.assertIn('href="/login/?next=', html)
         self.assertNotIn('href="#vip-upsell"', html)
         self.assertNotIn('id="vip-upsell"', html)

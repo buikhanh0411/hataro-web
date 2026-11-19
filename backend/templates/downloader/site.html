@@ -431,9 +431,9 @@
                     {% if remaining is not None %}
                     <p class="quota-note">
                         {% if lang == 'vi' %}
-                            Còn {{ remaining }}/5 lượt tải hôm nay — làm mới lúc 00:00 UTC
+                            Còn {{ remaining }}/{{ daily_limit }} lượt tải hôm nay — làm mới lúc 00:00 UTC
                         {% else %}
-                            {{ remaining }} of 5 downloads left today — resets 00:00 UTC
+                            {{ remaining }} of {{ daily_limit }} downloads left today — resets 00:00 UTC
                         {% endif %}
                     </p>
                     {% endif %}
@@ -457,7 +457,7 @@
                                     <a class="lock-badge"
                                        href="{% if fmt.unlock_reason == 'vip' and vip_upsell %}#vip-upsell{% else %}/login/?next={{ request.get_full_path|urlencode }}{% endif %}"
                                        rel="nofollow">
-                                        {% if fmt.unlock_reason == 'vip' %}VIP{% else %}Login{% endif %}
+                                        {% if fmt.unlock_reason == 'vip' %}VIP{% else %}{% if lang == 'vi' %}Đăng nhập{% else %}Login{% endif %}{% endif %}
                                     </a>
                                     {% else %}
                                     <a href="/{{ site_key }}/download/?url={{ submitted_url|urlencode }}&format_id={{ fmt.format_id }}"

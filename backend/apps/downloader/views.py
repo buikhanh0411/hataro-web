@@ -182,6 +182,7 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         "media": media,
         "playlist": playlist,
         "free_playlist_limit": FREE_PLAYLIST_LIMIT,
+        "daily_limit": QuotaService.DAILY_FREE_VIDEO_LIMIT,
         "vip_upsell": vip_upsell,
         "remaining_tracks": (
             playlist["total_count"] - playlist["fetched_count"] if playlist else 0

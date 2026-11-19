@@ -222,7 +222,7 @@ class MediaFormatter:
     @staticmethod
     def format_size(num_bytes: int | float | None) -> str:
         if not num_bytes or num_bytes <= 0:
-            return "Auto"
+            return "—"
         mb = float(num_bytes) / (1024 * 1024)
         if mb >= 1:
             return f"{mb:.1f} MB"
@@ -322,6 +322,13 @@ class FormatClassifier:
 
     @classmethod
     def _classify_one(cls, fmt: dict, site_key: str) -> dict[str, Any] | None:
+        # Skip non-direct protocols: HLS manifests (m3u8_native, m3u8),
+        # DASH manifests, and storyboards (mhtml) cannot be proxied as a
+        # single file download — only direct https/http streams work.
+        protocol = (fmt.get("protocol") or "").lower()
+        if protocol and protocol not in ("https", "http"):
+            return None
+
         fmt_id = str(fmt.get("format_id") or "")
         ext = (fmt.get("ext") or "mp4").lower()
         vcodec = fmt.get("vcodec") or "none"
@@ -684,7 +691,7 @@ class YtDlpService:
                 "ext": "MP3",
                 "quality": "320kbps",
                 "bitrate": 320,
-                "filesize_display": "Auto",
+                "filesize_display": "—",
                 "url": info["url"],
             }]
 
@@ -706,6 +713,6 @@ class YtDlpService:
             "height": height,
             "has_audio": True,
             "no_watermark": site_key == "snaptik",
-            "filesize_display": "Auto",
+            "filesize_display": "—",
             "url": info["url"],
         }], []

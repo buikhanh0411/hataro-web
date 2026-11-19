@@ -709,7 +709,7 @@ class ResolveDownloadStreamTests(TestCase):
         media = self._media()
         media["video_formats"] = [
             {"format_id": "default", "ext": "MP4", "quality": "HD MP4",
-             "has_audio": True, "no_watermark": False, "filesize_display": "Auto",
+             "has_audio": True, "no_watermark": False, "filesize_display": "—",
              "url": "https://cdn.example.com/unknown.mp4"},
         ]
         mock_extract.return_value = media

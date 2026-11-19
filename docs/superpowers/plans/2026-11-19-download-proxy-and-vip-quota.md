@@ -244,7 +244,7 @@ git commit -m "feat: add QuotaService with UTC daily video quota"
 
 **Interfaces:**
 - Consumes: `DownloadQuota` (Task 2).
-- Produces: `QualityGate.mark(formats: list[dict], quota: DownloadQuota) -> list[dict]` — mutates nothing, returns copies with `locked: bool` and `unlock_reason: str` (`""`, `"login"`, or `"vip"`). `unlock_reason` is `"login"` when the user is anonymous and `"vip"` when they are logged in but the format is above their tier.
+- Produces: `QualityGate.mark(formats: list[dict], quota: DownloadQuota) -> list[dict]` — mutates nothing, returns copies with `locked: bool` and `unlock_reason: str` (`""`, `"login"`, or `"vip"`). `unlock_reason` derives from the tier alone (ruling R1): `"login"` when `quota.max_height == QuotaService.GUEST_MAX_HEIGHT`, otherwise `"vip"`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -523,6 +523,21 @@ class DownloadEndpointGateTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
 
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_playlist_track_without_format_id_degrades_to_the_allowed_height(self, mock_resolve):
+        """A guest on a playlist track must get 720p, not a 403 for the best 4K format."""
+        mock_resolve.side_effect = [
+            self._resolved(height=2160, quality="4K UHD"),
+            self._resolved(height=720, quality="720p HD"),
+        ]
+
+        with self._open_ok():
+            resp = self.client.get("/y2mate/download/", {"url": self.URL})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(mock_resolve.call_count, 2)
+        self.assertEqual(mock_resolve.call_args_list[1].kwargs["max_height"], 720)
+
     @patch("apps.downloader.streaming.requests.get")
     @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
     def test_upstream_failure_is_400_and_writes_no_record(self, mock_resolve, mock_get):
@@ -576,11 +591,26 @@ Order of checks — each returns before the next runs:
 1. `site_key = _resolve_site_key(...)`; not in `SITE_KEYS` → `HttpResponse("Not Found", status=404)`.
 2. Missing `url` → `HttpResponseBadRequest("Missing 'url' parameter.")`.
 3. `quota = QuotaService.for_request(request)` **before** extraction.
-4. `result = YtDlpService.resolve_download_stream(...)` inside `try/except DownloaderError` → 400 with the message.
+4. Resolve, and **degrade rather than refuse when no explicit format was asked for**:
+
+   ```python
+   result = YtDlpService.resolve_download_stream(raw_url, site_key, format_id)
+   if not format_id and result["height"] > quota.max_height:
+       result = YtDlpService.resolve_download_stream(raw_url, site_key, best_allowed_id)
+   ```
+
+   Concretely: playlist track links carry **no** `format_id` (see `site.html`), and
+   `resolve_download_stream("")` returns the best muxed format, which can be 1080p or 4K. A guest
+   clicking a playlist track must still get their allowed 720p track — **not** a 403, which would
+   break the advertised "first 5 tracks" preview. So on the empty-id path, pick the highest format
+   whose `height` is `<= quota.max_height` (pass a `max_height` argument to
+   `resolve_download_stream` — add it as an optional keyword with default `None` meaning "no cap"
+   — rather than re-extracting). Only an **explicit** `format_id` above the cap is a 403.
+   Keep the whole call inside `try/except DownloaderError` → 400 with the message.
 5. Quota check: `if result["height"] > 0 and quota.remaining is not None and quota.remaining <= 0` → 429 with the message `"Daily limit reached. Your 5 downloads reset at 00:00 UTC."`
-6. Locked check: `if result["height"] > quota.max_height` → 403 with a message naming the tier (`"Sign in to download up to 1080p."` for guests, `"This quality requires VIP."` for logged-in free).
+6. Locked check (explicit `format_id` only): `if format_id and result["height"] > quota.max_height` → 403 with a message naming the tier (`"Sign in to download up to 1080p."` for guests, `"This quality requires VIP."` for logged-in free).
 7. `response = streaming.upstream_body(result["stream_url"])` in `try/except DownloaderError` → 400.
-8. `QuotaService.record_download(request.user, site_key, result["height"], result["quality"])` — only **after** step 7 succeeded, and only when `result["height"] > 0` for a free user (audio is never counted; guests have no limit so their rows are recorded with `user=None`).
+8. `QuotaService.record_download(request.user, site_key, result["height"], result["quality"])` — only **after** step 7 succeeded.
 
    Record scope, precisely: always write a row (guest rows are analytics), but `used_today` only counts `height > 0`, so audio rows can never block anyone.
 9. Return `streaming.attachment_response(response, result["filename"])`.

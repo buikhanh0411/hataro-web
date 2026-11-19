@@ -9,11 +9,14 @@ class MultiSiteHostMiddleware:
     Detects downloader site from Host header subdomain.
     Sets request.downloader_site_key when a known subdomain is found.
     Rewrites the URL path so that:
-      /           -> /<site_key>/
-      /vi/        -> /vi/<site_key>/
-      /download/  -> /<site_key>/download/
-      /sitemap.xml -> /<site_key>/sitemap.xml
-    E.g. Host: snaptik.kaizan.io.vn GET / → rewritten to /snaptik/
+      /            ->  /<site_key>/
+      /en/         ->  /en/<site_key>/
+      /vi/         ->  /vi/<site_key>/
+      /download/   ->  /<site_key>/download/
+      /sitemap.xml ->  /<site_key>/sitemap.xml
+    E.g. Host: snaptik.kaizan.io.vn GET / -> rewritten to /snaptik/
+         Host: snaptik.kaizan.io.vn GET /vi/ -> rewritten to /vi/snaptik/
+         Host: snaptik.kaizan.io.vn GET /en/ -> rewritten to /en/snaptik/
     """
 
     def __init__(self, get_response):
@@ -32,6 +35,8 @@ class MultiSiteHostMiddleware:
                 path = request.path_info
                 if path == "/":
                     request.path_info = f"/{sub_key}/"
+                elif path == "/en/":
+                    request.path_info = f"/en/{sub_key}/"
                 elif path == "/vi/":
                     request.path_info = f"/vi/{sub_key}/"
                 elif path == "/download/":

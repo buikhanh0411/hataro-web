@@ -59,6 +59,25 @@ def _is_subdomain(request: HttpRequest) -> bool:
     return bool(getattr(request, "downloader_site_key", None))
 
 
+def _detect_lang(request: HttpRequest) -> str:
+    """Detect the language from the request path or localStorage hint.
+
+    Download endpoints (/<site_key>/download/) don't carry a lang kwarg, so
+    we infer it from the Referer header path or fall back to 'en'.
+    """
+    # Direct path check (covers /vi/<site_key>/ and /en/<site_key>/)
+    path = request.path_info
+    if path.startswith("/vi/"):
+        return "vi"
+    if path.startswith("/en/"):
+        return "en"
+    # Check Referer for download endpoint (the page that linked here)
+    referer = request.META.get("HTTP_REFERER", "")
+    if "/vi/" in referer:
+        return "vi"
+    return "en"
+
+
 def _quality_message(request: HttpRequest) -> str:
     """The tier-specific refusal sent with a 403 for a locked quality."""
     return VIP_REQUIRED_MESSAGE if request.user.is_authenticated else LOGIN_REQUIRED_MESSAGE
@@ -109,7 +128,7 @@ def _try_record_download(
         if upstream is not None:
             upstream.close()
         return _render_site(
-            request, site_key, "en", status=429, quota=quota,
+            request, site_key, _detect_lang(request), status=429, quota=quota,
             submitted_url=raw_url, quota_notice=_daily_limit_message(),
         )
     return None
@@ -155,9 +174,15 @@ class _SiteUrlBuilder:
     def site_path(self, lang: str) -> str:
         """Return the path portion for EN or VI."""
         if self._is_subdomain:
-            return "/vi/" if lang == "vi" else "/"
+            if lang == "vi":
+                return "/vi/"
+            if lang == "en":
+                return "/en/"
+            return "/"
         if lang == "vi":
             return f"/vi/{self._site_key}/"
+        if lang == "en":
+            return f"/en/{self._site_key}/"
         return f"/{self._site_key}/"
 
     def canonical(self, lang: str) -> str:
@@ -324,6 +349,9 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     if site_key not in SITE_KEYS:
         return HttpResponse("Not Found", status=404)
 
+    # Detect language from referer/path so error pages render in the right lang
+    lang = _detect_lang(request)
+
     # 2. Validate params
     raw_url = request.GET.get("url", "").strip()
     format_id = request.GET.get("format_id", "").strip()
@@ -349,11 +377,11 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
         # 403); QualityLockedError only fires when video formats exist.
         if quota.remaining is not None and quota.remaining <= 0:
             return _render_site(
-                request, site_key, "en", status=429, quota=quota,
+                request, site_key, lang, status=429, quota=quota,
                 submitted_url=raw_url, quota_notice=_daily_limit_message(),
             )
         return _render_site(
-            request, site_key, "en", status=403, quota=quota,
+            request, site_key, lang, status=403, quota=quota,
             submitted_url=raw_url, quota_notice=_quality_message(request),
         )
     except DownloaderError as exc:
@@ -364,7 +392,7 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     #    records height 0) is never blocked.
     if result["is_video"] and quota.remaining is not None and quota.remaining <= 0:
         return _render_site(
-            request, site_key, "en", status=429, quota=quota,
+            request, site_key, lang, status=429, quota=quota,
             submitted_url=raw_url, quota_notice=_daily_limit_message(),
         )
 
@@ -373,7 +401,7 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     #    with an unknown height counts as over-cap (fail closed).
     if result["is_video"] and _is_over_cap(result, quota.max_height):
         return _render_site(
-            request, site_key, "en", status=403, quota=quota,
+            request, site_key, lang, status=403, quota=quota,
             submitted_url=raw_url, quota_notice=_quality_message(request),
         )
 
@@ -385,7 +413,7 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
         and QuotaService.used_today(request.user) >= QuotaService.DAILY_FREE_VIDEO_LIMIT
     ):
         return _render_site(
-            request, site_key, "en", status=429, quota=quota,
+            request, site_key, lang, status=429, quota=quota,
             submitted_url=raw_url, quota_notice=_daily_limit_message(),
         )
 

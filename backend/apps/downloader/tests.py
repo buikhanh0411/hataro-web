@@ -1,4 +1,5 @@
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+from datetime import timezone as dt_timezone
 from html import escape as html_escape
 from unittest.mock import MagicMock, patch
 
@@ -103,6 +104,79 @@ class QuotaServiceTests(TestCase):
         DownloadRecord.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=1))
 
         self.assertEqual(QuotaService.used_today(user), 2)
+
+    def test_used_today_boundary_is_the_utc_midnight_not_local_midnight(self):
+        user = User.objects.create_user(username="boundary", password="password123")
+        start = datetime.combine(datetime.now(dt_timezone.utc).date(), time.min, tzinfo=dt_timezone.utc)
+        inside = DownloadRecord.objects.create(
+            user=user, site_key="y2mate", height=720, quality="720p HD"
+        )
+        outside = DownloadRecord.objects.create(
+            user=user, site_key="y2mate", height=720, quality="720p HD"
+        )
+        DownloadRecord.objects.filter(pk=inside.pk).update(
+            created_at=start + timedelta(minutes=1)
+        )
+        DownloadRecord.objects.filter(pk=outside.pk).update(
+            created_at=start - timedelta(minutes=1)
+        )
+
+        self.assertEqual(QuotaService.used_today(user), 1)
+
+    def test_used_today_uses_utc_midnight_even_when_local_date_is_ahead(self):
+        """A local-midnight window would start earlier and count a row the UTC window excludes."""
+        user = User.objects.create_user(username="tzboundary", password="password123")
+        start = datetime.combine(datetime.now(dt_timezone.utc).date(), time.min, tzinfo=dt_timezone.utc)
+        # The second row sits one hour before the UTC window start, inside what a local-midnight
+        # window (UTC+7, i.e. 17:00 UTC) would sweep in but the UTC day must exclude.
+        inside_utc_window = DownloadRecord.objects.create(
+            user=user, site_key="y2mate", height=720, quality="720p HD"
+        )
+        inside_local_only = DownloadRecord.objects.create(
+            user=user, site_key="y2mate", height=720, quality="720p HD"
+        )
+        DownloadRecord.objects.filter(pk=inside_utc_window.pk).update(
+            created_at=start + timedelta(minutes=1)
+        )
+        DownloadRecord.objects.filter(pk=inside_local_only.pk).update(
+            created_at=start - timedelta(hours=1)
+        )
+
+        # Force the *local* date a day ahead of the UTC date, the window where the two differ.
+        ahead = start.astimezone(dt_timezone.utc).date() + timedelta(days=1)
+        with patch("apps.downloader.services.timezone.localdate", return_value=ahead):
+            self.assertEqual(QuotaService.used_today(user), 1)
+
+    def test_inactive_vip_falls_back_to_free_tier(self):
+        user = User.objects.create_user(username="lapsed", password="password123")
+        VipSubscription.objects.create(
+            user=user, plan=VipPlan.MONTHLY, is_active=False,
+            expires_at=timezone.now() + timedelta(days=30),
+        )
+        request = RequestFactory().get("/")
+        request.user = user
+
+        quota = QuotaService.for_request(request)
+
+        self.assertEqual(quota.max_height, QuotaService.FREE_MAX_HEIGHT)
+        self.assertEqual(quota.remaining, 5)
+        self.assertFalse(quota.is_vip)
+        self.assertFalse(quota.unlimited_playlist)
+
+    def test_used_one_time_vip_falls_back_to_free_tier(self):
+        user = User.objects.create_user(username="spentvip", password="password123")
+        VipSubscription.objects.create(
+            user=user, plan=VipPlan.ONE_TIME, downloads_used=1,
+        )
+        request = RequestFactory().get("/")
+        request.user = user
+
+        quota = QuotaService.for_request(request)
+
+        self.assertEqual(quota.max_height, QuotaService.FREE_MAX_HEIGHT)
+        self.assertEqual(quota.remaining, 5)
+        self.assertFalse(quota.is_vip)
+        self.assertFalse(quota.unlimited_playlist)
 
     def test_exhausted_quota_reports_zero_remaining(self):
         user = User.objects.create_user(username="spent", password="password123")

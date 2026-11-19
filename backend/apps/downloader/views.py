@@ -160,6 +160,18 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
             error_message = str(exc)
 
     # 5. Render
+    # The VIP upsell serves two audiences: a truncated playlist preview, and a
+    # video page where a signed-in free user can see a locked format. A guest is
+    # excluded — their locked rows already point at /login/.
+    vip_upsell = bool(
+        (playlist and playlist["is_truncated"])
+        or (
+            media
+            and not quota.is_vip
+            and request.user.is_authenticated
+            and any(fmt.get("locked") for fmt in media["video_formats"])
+        )
+    )
     context = {
         "seo": seo,
         "lang": lang,
@@ -170,7 +182,7 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         "media": media,
         "playlist": playlist,
         "free_playlist_limit": FREE_PLAYLIST_LIMIT,
-        "vip_upsell": bool(playlist and playlist["is_truncated"]),
+        "vip_upsell": vip_upsell,
         "remaining_tracks": (
             playlist["total_count"] - playlist["fetched_count"] if playlist else 0
         ),

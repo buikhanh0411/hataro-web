@@ -503,6 +503,26 @@
                     </table>
                 </div>
                 {% endif %}
+
+                {% if media and vip_upsell %}
+                <div class="vip-upsell" id="vip-upsell">
+                    <h3>
+                        {% if lang == 'vi' %}Mở khóa mọi chất lượng{% else %}Unlock every quality{% endif %}
+                    </h3>
+                    <p>
+                        {% if lang == 'vi' %}
+                            Tải 4K và 2K dành cho thành viên VIP. Mở khóa mọi chất lượng trên tất cả công cụ.
+                        {% else %}
+                            4K and 2K downloads are for VIP members. Unlock every quality across all tools.
+                        {% endif %}
+                    </p>
+                    <div class="plans">
+                        <a class="plan" href="/login/?next={{ request.path }}">
+                            {% if lang == 'vi' %}Nâng cấp VIP{% else %}Upgrade to VIP{% endif %}
+                        </a>
+                    </div>
+                </div>
+                {% endif %}
             </div>
             {% endif %}
 

@@ -1374,6 +1374,42 @@ class DownloadPageGateTests(TestCase):
         self.assertIn("format_id=313", html)
         self.assertNotIn('class="format-row locked"', html)
 
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_free_user_sees_4k_row_locked_with_vip_badge_and_upsell(self, mock_extract):
+        user = User.objects.create_user(username="free11", password="password123")
+        self.client.force_login(user)
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn('class="format-row locked"', html)
+        self.assertIn("4K UHD", html)
+        self.assertIn(">VIP<", html.replace("\n", "").replace(" ", ""))
+        self.assertNotIn("format_id=313", html)
+        self.assertIn('href="#vip-upsell"', html)
+        self.assertIn('id="vip-upsell"', html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_media")
+    def test_guest_sees_login_badge_and_no_vip_upsell_on_a_video_page(self, mock_extract):
+        mock_extract.return_value = self._media()
+
+        html = self.client.get("/y2mate/", {"url": "https://www.youtube.com/watch?v=abc"}).content.decode()
+
+        self.assertIn(">Login<", html.replace("\n", "").replace(" ", ""))
+        self.assertIn('href="/login/?next=', html)
+        self.assertNotIn('href="#vip-upsell"', html)
+        self.assertNotIn('id="vip-upsell"', html)
+
+    @patch("apps.downloader.views.YtDlpService.extract_playlist")
+    def test_guest_still_sees_the_playlist_upsell(self, mock_extract):
+        mock_extract.return_value = _playlist_payload(tracks=5, total=12)
+
+        html = self.client.get("/y2mate/", {"url": PLAYLIST_URL}).content.decode()
+
+        self.assertIn('id="vip-upsell"', html)
+        self.assertIn(VIP_UPSELL_MARKER, html)
+        self.assertIn("7+", html)
+
 
 class PlaylistSeoTests(TestCase):
     def test_playlist_copy_is_published_for_platforms_that_support_it(self):

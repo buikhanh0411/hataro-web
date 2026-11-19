@@ -3,7 +3,8 @@
 Responsibilities are split cleanly:
   - URL building        → _SiteUrlBuilder (single place for scheme/host/path logic)
   - Subdomain resolving → _resolve_site_key() (DRY — called once per view)
-  - VIP check           → _check_vip() (extracted helper)
+  - Tier decisions      → QuotaService.for_request() (single source of truth)
+  - Streaming transport → apps.downloader.streaming (no HTTP here)
   - Each view function  → one clear flow: resolve → validate → act → respond
 """
 import json
@@ -12,16 +13,25 @@ from django.http import (
     HttpRequest,
     HttpResponse,
     HttpResponseBadRequest,
-    HttpResponseRedirect,
 )
 from django.template.loader import render_to_string
 
-from apps.accounts.models import VipPlan
+from apps.downloader import streaming
 from apps.downloader.seo_catalog import SITE_KEYS, get_site_seo, build_site_json_ld
-from apps.downloader.services import YtDlpService, DownloaderError
+from apps.downloader.services import (
+    DownloaderError,
+    QualityGate,
+    QuotaService,
+    YtDlpService,
+)
 
 #: Tracks a visitor without VIP may preview from a playlist.
 FREE_PLAYLIST_LIMIT = 5
+
+#: Messages for the download gate, one per tier.
+LOGIN_REQUIRED_MESSAGE = "Sign in to download up to 1080p."
+VIP_REQUIRED_MESSAGE = "This quality requires VIP."
+DAILY_LIMIT_MESSAGE = "Daily limit reached. Your 5 downloads reset at 00:00 UTC."
 
 
 # ---------------------------------------------------------------------------
@@ -36,31 +46,6 @@ def _resolve_site_key(request: HttpRequest, site_key: str) -> str:
 
 def _is_subdomain(request: HttpRequest) -> bool:
     return bool(getattr(request, "downloader_site_key", None))
-
-
-def _check_vip(request: HttpRequest) -> bool:
-    """Check if the current user has an active VIP subscription."""
-    if not request.user.is_authenticated:
-        return False
-    vip = getattr(request.user, "vip", None)
-    return bool(vip and vip.is_vip_active)
-
-
-def _activate_playlist_access(request: HttpRequest) -> tuple[bool, int | None]:
-    """Decide how many playlist tracks this request may fetch.
-
-    Returns ``(is_vip, max_items)``. Free visitors get ``FREE_PLAYLIST_LIMIT``
-    tracks; VIP gets ``None`` (unlimited). A one-time VIP pass is consumed here —
-    a monthly plan is not.
-    """
-    if not _check_vip(request):
-        return False, FREE_PLAYLIST_LIMIT
-
-    vip = request.user.vip
-    if vip.plan == VipPlan.ONE_TIME:
-        vip.consume_one_time()
-
-    return True, None
 
 
 class _SiteUrlBuilder:
@@ -127,27 +112,29 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
     hreflangs = urls.hreflangs()
     json_ld_list = build_site_json_ld(site_key, lang, canonical)
 
-    # 3. Extract media (if URL submitted)
+    # 3. Decide the tier once — every branch below reads the same quota
+    quota = QuotaService.for_request(request)
+
+    # 4. Extract media (if URL submitted)
     media = None
     playlist = None
     error_message = None
-    is_vip = False
     submitted_url = request.GET.get("url", "").strip()
     if submitted_url:
         try:
             if YtDlpService.is_playlist_url(submitted_url, site_key):
-                is_vip, max_items = _activate_playlist_access(request)
                 playlist = YtDlpService.extract_playlist(
-                    submitted_url, site_key, max_items=max_items
+                    submitted_url,
+                    site_key,
+                    max_items=None if quota.unlimited_playlist else FREE_PLAYLIST_LIMIT,
                 )
             else:
-                is_vip = _check_vip(request)
                 media = YtDlpService.extract_media(submitted_url, site_key)
+                media["video_formats"] = QualityGate.mark(media["video_formats"], quota)
         except DownloaderError as exc:
             error_message = str(exc)
-            is_vip = is_vip or _check_vip(request)
 
-    # 4. Render
+    # 5. Render
     context = {
         "seo": seo,
         "lang": lang,
@@ -164,14 +151,21 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
         ),
         "error_message": error_message,
         "submitted_url": submitted_url,
-        "is_vip": is_vip,
+        "is_vip": quota.is_vip,
+        "max_height": quota.max_height,
+        "remaining": quota.remaining,
+        "unlimited_playlist": quota.unlimited_playlist,
     }
     html = render_to_string("downloader/site.html", context, request=request)
     return HttpResponse(html)
 
 
-def downloader_download_view(request: HttpRequest, site_key: str = "") -> HttpResponse:
-    """Direct download redirect — resolves a stream URL and sends user there."""
+def downloader_download_view(request: HttpRequest, site_key: str = ""):
+    """Proxy one resolved media stream to the client, gated by the tier quota.
+
+    The upstream URL never reaches the browser, so the quality gate is enforced
+    here rather than by hiding rows in the page.
+    """
 
     # 1. Resolve site
     site_key = _resolve_site_key(request, site_key)
@@ -184,15 +178,47 @@ def downloader_download_view(request: HttpRequest, site_key: str = "") -> HttpRe
     if not raw_url:
         return HttpResponseBadRequest("Missing 'url' parameter.")
 
-    # 3. A playlist track link has no format id — it downloads with the default
-    #    best stream, so no format lookup is needed.
-    # 4. Resolve stream and redirect
+    # 3. Decide the tier before extraction (extraction is the expensive step)
+    quota = QuotaService.for_request(request)
+
+    # 4. Resolve the stream. Playlist track links carry no format_id, so the
+    #    default best stream may exceed the cap — degrade it instead of refusing,
+    #    or the advertised free-playlist preview would break.
     try:
         result = YtDlpService.resolve_download_stream(raw_url, site_key, format_id)
+        if not format_id and result["height"] > quota.max_height:
+            result = YtDlpService.resolve_download_stream(
+                raw_url, site_key, format_id, max_height=quota.max_height
+            )
     except DownloaderError as exc:
         return HttpResponseBadRequest(str(exc))
 
-    return HttpResponseRedirect(result["stream_url"])
+    # 5. Exhausted daily video allowance — audio (height 0) is never blocked
+    if result["height"] > 0 and quota.remaining is not None and quota.remaining <= 0:
+        return HttpResponse(DAILY_LIMIT_MESSAGE, status=429)
+
+    # 6. An explicit format above the cap is a refusal, not a degradation
+    if format_id and result["height"] > quota.max_height:
+        message = (
+            VIP_REQUIRED_MESSAGE
+            if request.user.is_authenticated
+            else LOGIN_REQUIRED_MESSAGE
+        )
+        return HttpResponse(message, status=403)
+
+    # 7. Open upstream — a failure here must not count as a download
+    try:
+        upstream = streaming.upstream_body(result["stream_url"])
+    except DownloaderError as exc:
+        return HttpResponseBadRequest(str(exc))
+
+    # 8. Only a successful open is recorded
+    QuotaService.record_download(
+        request.user, site_key, result["height"], result["quality"]
+    )
+
+    # 9. Relay it
+    return streaming.attachment_response(upstream, result["filename"])
 
 
 def downloader_sitemap_view(request: HttpRequest, site_key: str = "") -> HttpResponse:

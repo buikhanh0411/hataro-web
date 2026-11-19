@@ -428,13 +428,25 @@ class YtDlpService:
         }
 
     @classmethod
-    def resolve_download_stream(cls, raw_url: str, site_key: str, format_id: str) -> dict[str, Any]:
+    def resolve_download_stream(
+        cls,
+        raw_url: str,
+        site_key: str,
+        format_id: str,
+        *,
+        max_height: int | None = None,
+    ) -> dict[str, Any]:
         """Resolve one format to its direct stream URL plus the facts a caller must gate on.
 
         An empty ``format_id`` (playlist track links) means "best available". A
         non-empty id that matches nothing is an error — never a silent fallback,
         or a requester could ask for a locked format and receive another one.
         ``height`` is 0 for audio so audio never consumes the video quota.
+
+        ``max_height`` only applies to the empty-id path: it picks the tallest
+        video at or under the cap (audio always qualifies, video is preferred) so
+        the caller can degrade a playlist track instead of refusing it. When no
+        format qualifies at all the best available one is still returned.
         """
         media = cls.extract_media(raw_url, site_key)
         all_formats = media["video_formats"] + media["audio_formats"]
@@ -445,6 +457,8 @@ class YtDlpService:
             chosen = next((f for f in all_formats if f["format_id"] == format_id), None)
             if chosen is None:
                 raise DownloaderError("That format is no longer available. Please search the link again.")
+        elif max_height is not None:
+            chosen = cls._best_under_cap(media, max_height)
         else:
             chosen = all_formats[0]
 
@@ -524,6 +538,26 @@ class YtDlpService:
         }
 
     # --- Private helpers ---
+
+    @staticmethod
+    def _best_under_cap(media: dict[str, Any], max_height: int) -> dict[str, Any]:
+        """Highest video at or under ``max_height``, else the best audio.
+
+        Audio (height 0) always qualifies and is only reached when no video fits;
+        when nothing at all qualifies the best available stream wins. Formats are
+        not guaranteed to arrive sorted, so "highest" is computed explicitly.
+        """
+        videos = media["video_formats"]
+        fitting = [f for f in videos if (f.get("height") or 0) <= max_height]
+        if fitting:
+            return max(
+                fitting,
+                key=lambda f: (f.get("height") or 0, bool(f.get("has_audio"))),
+            )
+        audio = media["audio_formats"]
+        if audio:
+            return audio[0]
+        return (videos + audio)[0]
 
     @staticmethod
     def _run_ytdlp(

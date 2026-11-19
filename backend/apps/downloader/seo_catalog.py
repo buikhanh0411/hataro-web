@@ -73,7 +73,7 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
             "faqs": [
                 {
                     "q": "Is Y2Mate YouTube Downloader completely free?",
-                    "a": "Yes. Y2Mate is 100% free to use with no daily download limits and no hidden subscriptions.",
+                    "a": "Yes. Guests can download up to 720p with no daily limit, a free account raises that to 1080p with 5 downloads per day, and VIP unlocks 4K with no limit.",
                 },
                 {
                     "q": "Can I download YouTube Shorts in MP4 without watermark?",
@@ -168,7 +168,7 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
             "faqs": [
                 {
                     "q": "Tải video trên Y2Mate có mất phí không?",
-                    "a": "Hoàn toàn miễn phí 100% và không giới hạn số lượt tải mỗi ngày.",
+                    "a": "Khách vãng lai tải miễn phí tối đa 720p không giới hạn số lượt, tài khoản miễn phí nâng lên 1080p với 5 lượt mỗi ngày, còn VIP mở khóa 4K không giới hạn.",
                 },
                 {
                     "q": "Y2Mate có hỗ trợ tải video ngắn YouTube Shorts không?",

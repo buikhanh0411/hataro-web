@@ -336,6 +336,17 @@ class SeoCatalogTests(TestCase):
         types = {item["@type"] for item in schemas}
         self.assertEqual(types, {"WebApplication", "HowTo", "FAQPage"})
 
+    def test_y2mate_faq_copy_describes_the_shipped_tier_model(self):
+        """The FAQ renders on the same page as the 429 notice: it must describe
+        the real tiers (guest 720p, free 1080p/5 a day, VIP 4K) rather than
+        claim free accounts have no daily limit."""
+        for lang in ("en", "vi"):
+            answers = " ".join(faq["a"] for faq in get_site_seo("y2mate", lang)["faqs"])
+            self.assertNotIn("không giới hạn số lượt tải mỗi ngày", answers, lang)
+            self.assertNotIn("no daily download limits", answers, lang)
+            for fact in ("720p", "1080p", "4K"):
+                self.assertIn(fact, answers, f"{lang} faq omits {fact}")
+
 
 class YtDlpServiceTests(TestCase):
     def test_validate_url_accepts_matching_platform_and_rejects_invalid(self):
@@ -1036,6 +1047,21 @@ class DownloaderViewAndMultiSiteTests(TestCase):
         self.assertIn("https://snaptik.kaizan.io.vn/", xml)
         self.assertIn("https://snaptik.kaizan.io.vn/vi/", xml)
 
+    def test_search_form_posts_to_the_site_page_on_routes_and_subdomains(self):
+        cases = [
+            ("/y2mate/", None, 'action="/y2mate/"'),
+            ("/vi/y2mate/", None, 'action="/vi/y2mate/"'),
+            ("/", "snaptik.kaizan.io.vn", 'action="/"'),
+            ("/vi/", "snaptik.kaizan.io.vn", 'action="/vi/"'),
+        ]
+        for path, host, expected in cases:
+            with self.subTest(path=path, host=host):
+                resp = self.client.get(path, **({"HTTP_HOST": host} if host else {}))
+                self.assertEqual(resp.status_code, 200)
+                html = resp.content.decode("utf-8")
+                self.assertIn(f'class="search-form" method="get" {expected}', html)
+                self.assertNotIn('action=""', html)
+
     @patch("apps.downloader.views.YtDlpService.extract_media")
     def test_submitting_url_renders_download_table(self, mock_extract):
         mock_extract.return_value = {
@@ -1535,7 +1561,7 @@ class DownloadRefusalPageTests(TestCase):
         mock_extract.assert_not_called()
         self.assertEqual(resp.status_code, 429)
         html = resp.content.decode()
-        self.assertIn("download limit", html.lower())
+        self.assertIn("daily limit", html.lower())
         self.assertIn("00:00 UTC", html)
         # The notice itself, not just some other copy on the page
         self.assertIn("Daily limit reached. Your 5 downloads reset at 00:00 UTC.", html)
@@ -1588,4 +1614,16 @@ class DownloadRefusalPageTests(TestCase):
         from django.contrib import admin
 
         self.assertIn(DownloadRecord, admin.site._registry)
+
+    @patch("apps.downloader.views.YtDlpService.resolve_download_stream")
+    def test_refusal_page_form_returns_to_the_site_not_the_download_route(self, mock_resolve):
+        """An empty action on /y2mate/download/ would submit back to the download
+        endpoint — a silent second download instead of listing formats."""
+        mock_resolve.return_value = self._resolved(height=2160, quality="4K UHD")
+
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
+
+        html = resp.content.decode()
+        self.assertIn('action="/y2mate/"', html)
+        self.assertNotIn('action=""', html)
 

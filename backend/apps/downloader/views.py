@@ -148,6 +148,11 @@ def _site_context(
     urls = _SiteUrlBuilder(request, site_key)
     canonical = urls.canonical(lang)
 
+    # The form must post back to the *site page*, not to whatever route rendered
+    # it — the refusal page lives at /<site_key>/download/, where an empty action
+    # would submit straight into the download endpoint again.
+    search_action = urls._site_path(lang)
+
     # The VIP upsell serves two audiences: a truncated playlist preview, and a
     # video page where a signed-in free user can see a locked format. A guest is
     # excluded — their locked rows already point at /login/.
@@ -165,6 +170,7 @@ def _site_context(
         "lang": lang,
         "site_key": site_key,
         "canonical": canonical,
+        "search_action": search_action,
         "hreflangs": urls.hreflangs(),
         "json_ld_json": json.dumps(
             build_site_json_ld(site_key, lang, canonical), ensure_ascii=False

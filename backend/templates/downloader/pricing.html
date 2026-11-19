@@ -1,0 +1,246 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pricing — Kaizan</title>
+    <link rel="icon" href="{% static 'img/favicon.ico' %}" sizes="any">
+    <link rel="icon" type="image/png" href="{% static 'img/favicon-32.png' %}" sizes="32x32">
+    <link rel="apple-touch-icon" href="{% static 'img/apple-touch-icon.png' %}">
+    <style>
+        :root {
+            --bg: #0a0a0a;
+            --surface: #111111;
+            --surface-2: #1a1a1a;
+            --border: #2a2a2a;
+            --text: #e0e0e0;
+            --text-muted: #888;
+            --accent: #00f2fe;
+            --font: "SF Mono", "Cascadia Code", "Fira Code", monospace;
+        }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: var(--font);
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.6;
+            min-height: 100vh;
+            display: flex; flex-direction: column;
+            align-items: center; justify-content: center;
+            padding: 2rem 1rem;
+            position: relative; overflow-x: hidden;
+        }
+        body::before {
+            content: ""; position: fixed; inset: 0;
+            background-image: radial-gradient(circle, #2a2a2a 1px, transparent 1px);
+            background-size: 22px 22px;
+            mask-image: radial-gradient(ellipse at center, #000 25%, transparent 78%);
+            -webkit-mask-image: radial-gradient(ellipse at center, #000 25%, transparent 78%);
+            opacity: .55; pointer-events: none;
+        }
+        body::after {
+            content: ""; position: fixed; inset: 0;
+            background:
+                radial-gradient(38rem 26rem at 18% 12%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+                radial-gradient(32rem 22rem at 84% 88%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 72%);
+            pointer-events: none;
+        }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+
+        .pricing-page { position: relative; z-index: 1; max-width: 900px; width: 100%; }
+
+        .pricing-header { text-align: center; margin-bottom: 2.5rem; }
+        .pricing-header h1 {
+            font-size: 1.6rem; font-weight: 700; letter-spacing: -.03em;
+            margin-bottom: .5rem;
+        }
+        .pricing-header p { font-size: .85rem; color: var(--text-muted); }
+
+        .plans-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem;
+        }
+        @media (max-width: 700px) {
+            .plans-grid { grid-template-columns: 1fr; max-width: 380px; margin: 0 auto; }
+        }
+
+        .plan-card {
+            background: color-mix(in srgb, var(--surface) 88%, transparent);
+            border: 1px solid var(--border); padding: 2rem 1.5rem;
+            backdrop-filter: blur(6px); position: relative;
+            display: flex; flex-direction: column; align-items: center;
+            transition: border-color .2s, box-shadow .2s;
+        }
+        .plan-card:hover {
+            border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+        }
+        .plan-card.featured {
+            border-color: var(--accent);
+            box-shadow:
+                0 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent) inset,
+                0 0 30px -10px color-mix(in srgb, var(--accent) 25%, transparent);
+        }
+
+        .plan-badge {
+            position: absolute; top: -1px; right: -1px;
+            background: var(--accent); color: #000;
+            font-size: .6rem; font-weight: 700; letter-spacing: .08em;
+            text-transform: uppercase; padding: 3px 10px;
+        }
+
+        .plan-name {
+            font-size: .75rem; font-weight: 600; text-transform: uppercase;
+            letter-spacing: .08em; color: var(--text-muted); margin-bottom: .75rem;
+        }
+        .plan-price {
+            font-size: 2.2rem; font-weight: 700; letter-spacing: -.03em;
+            margin-bottom: .25rem;
+        }
+        .plan-price .currency { font-size: 1rem; vertical-align: super; }
+        .plan-period {
+            font-size: .7rem; color: var(--text-muted); margin-bottom: 1.25rem;
+        }
+
+        .plan-features {
+            list-style: none; width: 100%; margin-bottom: 1.5rem; flex: 1;
+        }
+        .plan-features li {
+            font-size: .78rem; padding: .4rem 0;
+            border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; gap: .5rem;
+        }
+        .plan-features li:last-child { border-bottom: none; }
+        .plan-features .check { color: var(--accent); font-weight: 700; }
+
+        .plan-btn {
+            display: block; width: 100%; text-align: center;
+            padding: .7rem; font-family: var(--font); font-size: .8rem;
+            font-weight: 700; letter-spacing: .03em; cursor: pointer;
+            border: 1px solid var(--accent); background: transparent;
+            color: var(--accent); text-decoration: none;
+            transition: background .15s, color .15s;
+        }
+        .plan-btn:hover { background: var(--accent); color: #000; text-decoration: none; }
+        .plan-btn.primary {
+            background: var(--accent); color: #000; border-color: var(--accent);
+        }
+        .plan-btn.primary:hover { opacity: .9; }
+
+        .pricing-footer {
+            text-align: center; margin-top: 2rem;
+            font-size: .75rem; color: var(--text-muted);
+        }
+        .pricing-footer a { margin: 0 .5rem; }
+
+        .faq-section {
+            margin-top: 3rem; width: 100%;
+        }
+        .faq-section h2 {
+            font-size: .9rem; font-weight: 600; text-transform: uppercase;
+            letter-spacing: .05em; color: var(--text-muted);
+            margin-bottom: 1rem; text-align: center;
+        }
+        .faq-item {
+            border-bottom: 1px solid var(--border); padding: .75rem 0;
+        }
+        .faq-q { font-size: .82rem; font-weight: 600; margin-bottom: .25rem; }
+        .faq-a { font-size: .78rem; color: var(--text-muted); }
+    </style>
+</head>
+<body>
+    <div class="pricing-page">
+        <div class="pricing-header">
+            <h1>Choose Your Plan</h1>
+            <p>All plans include access to Y2Mate, SnapTik & SnapSound — no watermark, HD quality.</p>
+        </div>
+
+        <div class="plans-grid">
+            <!-- Starter -->
+            <div class="plan-card">
+                <div class="plan-name">Starter</div>
+                <div class="plan-price"><span class="currency">$</span>1</div>
+                <div class="plan-period">/ month</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> 50 downloads / day</li>
+                    <li><span class="check">✓</span> All tools included</li>
+                    <li><span class="check">✓</span> Up to 4K quality</li>
+                    <li><span class="check">✓</span> Full playlist access</li>
+                    <li><span class="check">✓</span> No watermark</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn" href="#">Get Starter</a>
+                {% else %}
+                <a class="plan-btn" href="/login/?next=/pricing/">Sign in to subscribe</a>
+                {% endif %}
+            </div>
+
+            <!-- Pro — featured -->
+            <div class="plan-card featured">
+                <div class="plan-badge">Popular</div>
+                <div class="plan-name">Pro</div>
+                <div class="plan-price"><span class="currency">$</span>2</div>
+                <div class="plan-period">/ month</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> 100 downloads / day</li>
+                    <li><span class="check">✓</span> All tools included</li>
+                    <li><span class="check">✓</span> Up to 4K quality</li>
+                    <li><span class="check">✓</span> Full playlist access</li>
+                    <li><span class="check">✓</span> Priority processing</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn primary" href="#">Get Pro</a>
+                {% else %}
+                <a class="plan-btn primary" href="/login/?next=/pricing/">Sign in to subscribe</a>
+                {% endif %}
+            </div>
+
+            <!-- Unlimited -->
+            <div class="plan-card">
+                <div class="plan-name">Unlimited</div>
+                <div class="plan-price"><span class="currency">$</span>2.5</div>
+                <div class="plan-period">/ month</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> Unlimited downloads</li>
+                    <li><span class="check">✓</span> All tools included</li>
+                    <li><span class="check">✓</span> Up to 4K quality</li>
+                    <li><span class="check">✓</span> Full playlist access</li>
+                    <li><span class="check">✓</span> Priority processing</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn" href="#">Get Unlimited</a>
+                {% else %}
+                <a class="plan-btn" href="/login/?next=/pricing/">Sign in to subscribe</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Compare -->
+        <div class="faq-section">
+            <h2>Frequently Asked Questions</h2>
+            <div class="faq-item">
+                <div class="faq-q">What counts as a download?</div>
+                <div class="faq-a">Each video or audio file you download counts as one. The daily limit resets at 00:00 UTC.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">Can I cancel anytime?</div>
+                <div class="faq-a">Yes — cancel anytime from your account page. Your plan stays active until the end of the billing period.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">What payment methods do you accept?</div>
+                <div class="faq-a">We accept Visa, Mastercard, and PayPal. All payments are processed securely.</div>
+            </div>
+            <div class="faq-item">
+                <div class="faq-q">Do free users get any downloads?</div>
+                <div class="faq-a">Yes — guests can download up to 720p unlimited. Logged-in free users get 5 HD downloads/day (up to 1080p).</div>
+            </div>
+        </div>
+
+        <div class="pricing-footer">
+            <a href="/">← Home</a>
+            <a href="/y2mate/">Y2Mate</a>
+            <a href="/snaptik/">SnapTik</a>
+            <a href="/snapsound/">SnapSound</a>
+        </div>
+    </div>
+</body>
+</html>

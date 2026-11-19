@@ -3,6 +3,7 @@ from django.urls import path, include
 from django.views.generic import RedirectView
 
 from apps.accounts.web_views import login_view, register_view, logout_view
+from apps.downloader.views import pricing_view
 from apps.tools.web_views import (
     home_view,
     tools_list_view,
@@ -47,6 +48,7 @@ urlpatterns = [
     path('theme/toggle/', theme_toggle_view, name='theme-toggle'),
 
     # Portfolio pages (before downloader to prevent <str:site_key>/ matching "tools", "about", etc.)
+    path('pricing/', pricing_view, name='pricing'),
     path('tools/<slug:slug>/', tool_detail_view, name='tool-detail'),
     path('tools/', tools_list_view, name='tools-list'),
     path('about/', about_view, name='about'),

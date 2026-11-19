@@ -462,3 +462,9 @@ def downloader_sitemap_view(request: HttpRequest, site_key: str = "") -> HttpRes
   </url>
 </urlset>"""
     return HttpResponse(xml.strip(), content_type="application/xml")
+
+
+def pricing_view(request: HttpRequest) -> HttpResponse:
+    """Static pricing page for VIP plans."""
+    html = render_to_string("downloader/pricing.html", {}, request=request)
+    return HttpResponse(html)

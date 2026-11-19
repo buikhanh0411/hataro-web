@@ -100,9 +100,23 @@
         .plan-period {
             font-size: .7rem; color: var(--text-muted); margin-bottom: 1.25rem;
         }
-        .plan-period .vnd {
-            color: var(--accent); font-weight: 600;
+
+        /* Currency tabs */
+        .currency-tabs {
+            display: flex; justify-content: center; gap: 0; margin-bottom: 2rem;
         }
+        .currency-tab {
+            background: transparent; border: 1px solid var(--border);
+            color: var(--text-muted); font-family: var(--font);
+            font-size: .75rem; font-weight: 600; letter-spacing: .05em;
+            padding: .45rem 1.5rem; cursor: pointer;
+            transition: background .15s, color .15s, border-color .15s;
+        }
+        .currency-tab:first-child { border-right: none; }
+        .currency-tab.active {
+            background: var(--accent); color: #000; border-color: var(--accent);
+        }
+        .currency-tab:hover:not(.active) { border-color: var(--accent); color: var(--text); }
 
         .plan-features {
             list-style: none; width: 100%; margin-bottom: 1.5rem; flex: 1;
@@ -157,12 +171,17 @@
             <p>All plans include access to Y2Mate, SnapTik & SnapSound — no watermark, HD quality.</p>
         </div>
 
-        <div class="plans-grid">
-            <!-- Starter -->
+        <div class="currency-tabs">
+            <button class="currency-tab active" data-currency="usd">USD ($)</button>
+            <button class="currency-tab" data-currency="vnd">VNĐ (₫)</button>
+        </div>
+
+        <!-- USD plans -->
+        <div class="plans-grid" id="plans-usd">
             <div class="plan-card">
                 <div class="plan-name">Starter</div>
                 <div class="plan-price"><span class="currency">$</span>1</div>
-                <div class="plan-period">/ month · <span class="vnd">25.000đ</span></div>
+                <div class="plan-period">/ month</div>
                 <ul class="plan-features">
                     <li><span class="check">✓</span> 50 downloads / day</li>
                     <li><span class="check">✓</span> All tools included</li>
@@ -176,13 +195,11 @@
                 <a class="plan-btn" href="/login/?next=/pricing/">Sign in to subscribe</a>
                 {% endif %}
             </div>
-
-            <!-- Pro — featured -->
             <div class="plan-card featured">
                 <div class="plan-badge">Popular</div>
                 <div class="plan-name">Pro</div>
                 <div class="plan-price"><span class="currency">$</span>2</div>
-                <div class="plan-period">/ month · <span class="vnd">50.000đ</span></div>
+                <div class="plan-period">/ month</div>
                 <ul class="plan-features">
                     <li><span class="check">✓</span> 100 downloads / day</li>
                     <li><span class="check">✓</span> All tools included</li>
@@ -196,12 +213,10 @@
                 <a class="plan-btn primary" href="/login/?next=/pricing/">Sign in to subscribe</a>
                 {% endif %}
             </div>
-
-            <!-- Unlimited -->
             <div class="plan-card">
                 <div class="plan-name">Unlimited</div>
                 <div class="plan-price"><span class="currency">$</span>2.5</div>
-                <div class="plan-period">/ month · <span class="vnd">60.000đ</span></div>
+                <div class="plan-period">/ month</div>
                 <ul class="plan-features">
                     <li><span class="check">✓</span> Unlimited downloads</li>
                     <li><span class="check">✓</span> All tools included</li>
@@ -213,6 +228,62 @@
                 <a class="plan-btn" href="#">Get Unlimited</a>
                 {% else %}
                 <a class="plan-btn" href="/login/?next=/pricing/">Sign in to subscribe</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- VND plans -->
+        <div class="plans-grid" id="plans-vnd" style="display:none">
+            <div class="plan-card">
+                <div class="plan-name">Starter</div>
+                <div class="plan-price">25<span class="currency" style="font-size:.9rem;vertical-align:baseline">.000đ</span></div>
+                <div class="plan-period">/ tháng</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> 50 lượt tải / ngày</li>
+                    <li><span class="check">✓</span> Tất cả công cụ</li>
+                    <li><span class="check">✓</span> Chất lượng 4K</li>
+                    <li><span class="check">✓</span> Tải playlist đầy đủ</li>
+                    <li><span class="check">✓</span> Không watermark</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn" href="#">Mua Starter</a>
+                {% else %}
+                <a class="plan-btn" href="/login/?next=/pricing/">Đăng nhập để mua</a>
+                {% endif %}
+            </div>
+            <div class="plan-card featured">
+                <div class="plan-badge">Phổ biến</div>
+                <div class="plan-name">Pro</div>
+                <div class="plan-price">50<span class="currency" style="font-size:.9rem;vertical-align:baseline">.000đ</span></div>
+                <div class="plan-period">/ tháng</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> 100 lượt tải / ngày</li>
+                    <li><span class="check">✓</span> Tất cả công cụ</li>
+                    <li><span class="check">✓</span> Chất lượng 4K</li>
+                    <li><span class="check">✓</span> Tải playlist đầy đủ</li>
+                    <li><span class="check">✓</span> Ưu tiên xử lý</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn primary" href="#">Mua Pro</a>
+                {% else %}
+                <a class="plan-btn primary" href="/login/?next=/pricing/">Đăng nhập để mua</a>
+                {% endif %}
+            </div>
+            <div class="plan-card">
+                <div class="plan-name">Unlimited</div>
+                <div class="plan-price">60<span class="currency" style="font-size:.9rem;vertical-align:baseline">.000đ</span></div>
+                <div class="plan-period">/ tháng</div>
+                <ul class="plan-features">
+                    <li><span class="check">✓</span> Không giới hạn</li>
+                    <li><span class="check">✓</span> Tất cả công cụ</li>
+                    <li><span class="check">✓</span> Chất lượng 4K</li>
+                    <li><span class="check">✓</span> Tải playlist đầy đủ</li>
+                    <li><span class="check">✓</span> Ưu tiên xử lý</li>
+                </ul>
+                {% if user.is_authenticated %}
+                <a class="plan-btn" href="#">Mua Unlimited</a>
+                {% else %}
+                <a class="plan-btn" href="/login/?next=/pricing/">Đăng nhập để mua</a>
                 {% endif %}
             </div>
         </div>
@@ -245,5 +316,26 @@
             <a href="/snapsound/">SnapSound</a>
         </div>
     </div>
+
+    <script>
+    (function() {
+        var tabs = document.querySelectorAll('.currency-tab');
+        var usd  = document.getElementById('plans-usd');
+        var vnd  = document.getElementById('plans-vnd');
+        tabs.forEach(function(tab) {
+            tab.addEventListener('click', function() {
+                tabs.forEach(function(t) { t.classList.remove('active'); });
+                tab.classList.add('active');
+                if (tab.dataset.currency === 'vnd') {
+                    usd.style.display = 'none';
+                    vnd.style.display = '';
+                } else {
+                    vnd.style.display = 'none';
+                    usd.style.display = '';
+                }
+            });
+        });
+    })();
+    </script>
 </body>
 </html>

@@ -231,6 +231,23 @@ class QuotaServiceTests(TestCase):
         self.assertEqual(vip.downloads_used, 1)
         self.assertFalse(vip.is_vip_active)
 
+    def test_one_time_pass_cannot_be_spent_twice(self):
+        """Two requests can both see the pass as active; the UPDATE must decide.
+
+        `consume_one_time` guards on `downloads_used < 1`, so the second call
+        updates zero rows and reports that it did not spend anything.
+        """
+        user = User.objects.create_user(username="onetime_race", password="password123")
+        vip = VipSubscription.objects.create(user=user, plan=VipPlan.ONE_TIME)
+        stale = VipSubscription.objects.get(pk=vip.pk)  # both read it as unspent
+
+        self.assertTrue(vip.consume_one_time())
+        self.assertFalse(stale.consume_one_time())
+
+        vip.refresh_from_db()
+        self.assertEqual(vip.downloads_used, 1)
+        self.assertFalse(vip.is_vip_active)
+
     def test_recording_a_monthly_vip_download_never_spends_anything(self):
         user = User.objects.create_user(username="monthly", password="password123")
         vip = VipSubscription.objects.create(

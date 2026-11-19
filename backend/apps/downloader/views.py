@@ -65,15 +65,15 @@ def _detect_lang(request: HttpRequest) -> str:
     Download endpoints (/<site_key>/download/) don't carry a lang kwarg, so
     we infer it from the Referer header path or fall back to 'en'.
     """
-    # Direct path check (covers /vi/<site_key>/ and /en/<site_key>/)
+    # Direct path check (covers /vi/<site_key>/, /vn/<site_key>/, and /en/<site_key>/)
     path = request.path_info
-    if path.startswith("/vi/"):
+    if path.startswith("/vi/") or path.startswith("/vn/"):
         return "vi"
     if path.startswith("/en/"):
         return "en"
     # Check Referer for download endpoint (the page that linked here)
     referer = request.META.get("HTTP_REFERER", "")
-    if "/vi/" in referer:
+    if "/vi/" in referer or "/vn/" in referer:
         return "vi"
     return "en"
 

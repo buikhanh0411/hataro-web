@@ -37,7 +37,7 @@ class MultiSiteHostMiddleware:
                     request.path_info = f"/{sub_key}/"
                 elif path == "/en/":
                     request.path_info = f"/en/{sub_key}/"
-                elif path == "/vi/":
+                elif path in ("/vi/", "/vn/"):
                     request.path_info = f"/vi/{sub_key}/"
                 elif path == "/download/":
                     request.path_info = f"/{sub_key}/download/"

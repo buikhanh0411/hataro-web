@@ -7,10 +7,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-COPY backend/requirements.txt /app/requirements.txt
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
-COPY backend/ /app/
+COPY manage.py /app/manage.py
+COPY config/ /app/config/
+COPY apps/ /app/apps/
+COPY templates/ /app/templates/
+COPY static/ /app/static/
 
 RUN mkdir -p /app/staticfiles /app/media && \
     chmod +x /app/manage.py && \

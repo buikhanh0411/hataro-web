@@ -1,7 +1,7 @@
 # Kiến trúc hataro-web
 
-Tài liệu mô tả **đúng trạng thái code hiện tại** (Pure Django SSR, không còn React SPA).
-Mọi thông tin dưới đây đọc trực tiếp từ `backend/`, không phải thiết kế mong muốn.
+Tài liệu mô tả **đúng trạng thái code hiện tại** (Pure Django SSR ở ngay thư mục gốc repo, không còn tách `backend/` và `frontend/`).
+Mọi thông tin dưới đây đọc trực tiếp từ `config/`, `apps/`, `templates/`, `static/`, không phải thiết kế mong muốn.
 
 ---
 
@@ -35,29 +35,33 @@ flowchart TB
 
 - **Không có frontend build**. `deploy/hataro-web/nginx/Dockerfile` chỉ copy `default.conf`, không build React.
 - Toàn bộ HTML do Django render bằng `django.template.loader.render_to_string` + `HttpResponse`, **không** dùng `render()` (trừ admin).
-- Portfolio không phải app riêng: view nằm ở `backend/apps/tools/web_views.py`, template ở `backend/templates/portfolio/`.
+- Portfolio không phải app riêng: view nằm ở `apps/tools/web_views.py`, template ở `templates/portfolio/`.
 
 ---
 
-## 2. Cấu trúc thư mục backend
+## 2. Cấu trúc thư mục
 
-```
-backend/
+```text
+hataro-web/
+├── manage.py              # entrypoint của Django
+├── requirements.txt       # danh sách thư viện Python
+├── dev.ps1                # script chạy dev (collectstatic + runserver)
 ├── config/
 │   ├── settings.py        # env loader tự viết (_load_env_file), ALLOWED_HOSTS, REST_FRAMEWORK, SIMPLE_JWT
 │   ├── urls.py            # thứ tự URL QUAN TRỌNG (xem §3)
 │   ├── handlers.py        # handler400/403/404/500 → luôn trả JSON
 │   └── wsgi.py / asgi.py
 ├── apps/
-│   ├── downloader/        # middleware.py, seo_catalog.py, services.py, streaming.py, models.py, views.py, urls.py
-│   ├── tools/             # models, views (DRF), web_views (SSR), services, serializers, admin, seed_tools
-│   └── accounts/          # models (UserProfile, VipSubscription), views (JWT/allauth), web_views (SSR)
+│   ├── downloader/        # middleware.py, seo_catalog.py, services.py, streaming.py, models.py, views.py, urls.py, tests/
+│   ├── tools/             # models, views (DRF), web_views (SSR), services, serializers, admin, seed_tools, tests/
+│   └── accounts/          # models (UserProfile, VipSubscription), views (JWT/allauth), web_views (SSR), tests/
 ├── templates/             # base.html, portfolio/, downloader/ (site.html, pricing.html), accounts/
-├── static/                # css/style.css, img/ (logo.jpg, favicon.ico, favicon-32.png, apple-touch-icon.png)
-└── staticfiles/           # output của collectstatic (bị .gitignore, WhiteNoise serve từ đây)
+├── static/                # css/ (style.css, auth.css), img/ (logo.jpg, avatar.png, favicon.ico, favicon-32.png, apple-touch-icon.png)
+├── staticfiles/           # output của collectstatic (bị .gitignore, WhiteNoise serve từ đây)
+└── tools/make_icons.py    # script tạo bộ icon/avatar từ logo.jpg
 ```
 
-`settings.py` chèn `BASE_DIR / "apps"` vào `sys.path`, nên import là `apps.downloader...`, không phải `backend.apps...`.
+`settings.py` chèn `BASE_DIR / "apps"` vào `sys.path`, nên import là `apps.downloader...`.
 
 ---
 
@@ -199,13 +203,15 @@ flowchart LR
 
 ### 5.2 Map lỗi của `_run_ytdlp`
 
-| Chuỗi trong exception | `DownloaderError` message |
-|---|---|
-| `"404"` | *"Track/video not found (404). It may have been deleted..."* |
-| `"403"` / `"Forbidden"` | *"Access denied. This content may be private or geo-restricted."* |
-| khác | `"Could not extract media: {exc}"` |
+`_run_ytdlp` truyền `"no_color": True` vào `yt_dlp.YoutubeDL(opts)` và luôn qua bước `_clean_ytdlp_error()` để lột sạch mọi mã màu ANSI (`\x1b\[[0-9;]*m`) cùng tiền tố `ERROR: [extractor] id:` trước khi dịch lỗi:
 
-Đây là so khớp substring trên **text** exception, không dựa vào class của yt-dlp.
+| Chuỗi trong exception (sau khi làm sạch) | `DownloaderError` message |
+|---|---|
+| `"404"` / `"not available"` / `"video unavailable"` / `"has been removed"` | *"Track/video not found (404). It may have been deleted..."* |
+| `"403"` / `"Forbidden"` / `"private video"` | *"Access denied. This content may be private or geo-restricted."* |
+| khác | `"Could not extract media: {clean_err}"` |
+
+Nhờ vậy các lỗi YouTube như `[0;31mERROR:[0m [youtube] _GGuteoP5Yo: This video is not available` không bao giờ rò rỉ mã màu terminal ra giao diện người dùng.
 
 ### 5.3 Luồng tải file — server **relay byte** hoặc **ffmpeg merge**, không redirect
 
@@ -306,7 +312,7 @@ VIP giờ là **cơ chế thật**, không còn là badge:
 
 - **`QuotaService.for_request()` là nguồn sự thật duy nhất.** Nó trả `DownloadQuota(max_height, remaining, is_vip, unlimited_playlist)`; view, `QualityGate` và template đều chỉ đọc named tuple đó. Hằng số: `GUEST_MAX_HEIGHT = 720`, `FREE_MAX_HEIGHT = 1080`, `VIP_MAX_HEIGHT = 1_000_000`, `DAILY_FREE_VIDEO_LIMIT = 5`.
 - **Counter là chính các row `DownloadRecord`.** `used_today()` đếm row có `height > 0` và `created_at >= 00:00 UTC hôm nay` — không có field đếm riêng, nên row là ledger. Audio (`height == 0`) **không** tiêu quota và **không** bị quality gate. `remaining is None` nghĩa là không giới hạn (khách, VIP).
-- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Nó là một `UPDATE ... SET downloads_used = F("downloads_used") + 1 WHERE downloads_used < 1`, nên điều kiện "chưa dùng" nằm ngay trong câu lệnh: hai request đồng thời cùng thấy pass còn hiệu lực thì chỉ request đầu tiêu được, request sau update 0 row. Audio không tiêu lượt VIP.
+- **VIP one-time:** `consume_one_time()` được gọi bởi `QuotaService.record_download()` khi tải **video** (`is_video=True`, kể cả video không rõ height), không phải khi xem trang. Nó là một `UPDATE ... SET downloads_used = F("downloads_used") + 1 WHERE plan = one_time AND is_active AND downloads_used < 1` — vị từ giống hệt `is_vip_active`, nên điều kiện "còn dùng được" nằm ngay trong câu lệnh: hai request đồng thời cùng thấy pass còn hiệu lực thì chỉ request đầu tiêu được, request sau update 0 row. `record_download()` trả về `bool` cho biết request có được phép đi tiếp không; nếu thua race thì **không ghi row `DownloadRecord`** và view đóng upstream ngay, trả trang 403. Audio không tiêu lượt VIP.
 - **`QualityGate.mark()`** chỉ thêm `locked` / `unlock_reason` (`"login"` khi cap là của khách, `"vip"` cho các cap còn lại) để template vẽ badge; gate thật nằm ở view. Video `height <= 0` (không có `bitrate`) bị khoá với mọi tier có cap và chỉ mở cho VIP, đồng bộ với fail-closed ở view; audio (`bitrate` không kèm `height`) luôn mở.
 - **Trang bảng giá `/pricing/` và kích hoạt VIP:** Trang `/pricing/` (`pricing_view` → `templates/downloader/pricing.html`) hiển thị 3 gói theo tháng với 2 tab chuyển đổi **USD ($)** (`$1` Starter 50 lượt/ngày, `$2` Pro 100 lượt/ngày, `$2.5` Unlimited) và **VNĐ (₫)** (`25.000đ`, `50.000đ`, `60.000đ`) kèm song ngữ EN/VI. Banner thông báo quota trên trang downloader có nút **Upgrade / Nâng cấp** dẫn tới `/pricing/`. Tuy nhiên, các nút CTA mua gói trên `/pricing/` hiện trỏ `href="#"` (khi đã đăng nhập) hoặc `/login/?next=/pricing/` (khi chưa đăng nhập); phía sau chưa nối cổng thanh toán, nên `VipSubscription` hiện vẫn được tạo/kích hoạt thủ công trong Django Admin (`DownloadRecord` cũng đã đăng ký admin).
 
@@ -324,6 +330,23 @@ Lỗi ở downloader **không** đi qua handler: view tự trả response. 400 (
 
 ## 10. Test
 
-153 test, chia: `apps/downloader/tests.py` 122, `apps/tools/tests.py` 16, `apps/accounts/tests.py` 15.
+**159 test**, được chia nhỏ theo từng chức năng trong thư mục `tests/` của mỗi app:
+
+- `apps/downloader/tests/` (128 test):
+  - `test_quota_and_gate.py` — `DownloadRecord`, `QuotaService`, atomic one-time VIP pass race, `QualityGate`
+  - `test_seo_and_branding.py` — `SEO_CATALOG`, JSON-LD, playlist SEO copy, favicons & avatar
+  - `test_extraction_and_formats.py` — `URLValidator`, `YtDlpService` (kèm lọc ANSI & dịch lỗi unavailable), `FormatClassifier`, `resolve_download_stream`
+  - `test_streaming.py` — `upstream_body`, chunked relay, RFC 6266 `Content-Disposition`
+  - `test_download_endpoint.py` — `/<site_key>/download/` quality gate (403), daily quota (429), race conditions, trang từ chối 403/429
+  - `test_site_views_and_routing.py` — multi-site subdomain & `/en/`, `/vi/`, `/vn/` routing, search form actions, locked badges
+  - `test_playlist.py` — phát hiện URL playlist, `extract_playlist`, preview 5 bài vs VIP full playlist
+- `apps/tools/tests/` (16 test):
+  - `test_tools_api.py` — danh sách tool, phân trang, tags, lọc search/tag/is_paid, chi tiết, auto-slug
+  - `test_comments_api.py` — bình luận, auth, cooldown 10 giây, phân quyền xóa
+- `apps/accounts/tests/` (15 test):
+  - `test_auth_api.py` — đăng ký JWT, validate profile, `PATCH /api/auth/me/`, đăng nhập token
+  - `test_social_sync.py` — đồng bộ profile Google / GitHub OAuth
+  - `test_auth_ssr.py` — giao diện `/login/`, `/register/` và static CSS
+
 Tất cả chạy trên SQLite in-memory (`if "test" in sys.argv → NAME=":memory:"`), nên test không bao giờ chạm Postgres/Supabase.
 yt-dlp được mock bằng `unittest.mock.patch` — test **không** gọi mạng.

@@ -19,7 +19,7 @@ build() {
     echo ">>> [1/2] Build Django image"
     podman build -t "$DJANGO_IMG" -f django/Dockerfile "$ROOT"
 
-    echo ">>> [2/2] Build Nginx image (React static)"
+    echo ">>> [2/2] Build Nginx image"
     podman build -t "$NGINX_IMG" -f nginx/Dockerfile "$ROOT"
     echo ">>> Build done"
 }

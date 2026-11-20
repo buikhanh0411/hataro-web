@@ -49,7 +49,7 @@ Các bảng inline tùy chọn ngay trong trang Admin của Tool:
 
 Nhờ kiến trúc SOLID / Open-Closed trong `apps/downloader/`, các tầng `MultiSiteHostMiddleware`, `urls.py`, `views.py` và `templates/downloader/site.html` đều đọc động từ `SITE_KEYS`. Bạn **không cần sửa** `middleware.py`, `urls.py`, hay `site.html`.
 
-### 1. Khai báo SEO & Copy song ngữ (`backend/apps/downloader/seo_catalog.py`)
+### 1. Khai báo SEO & Copy song ngữ (`apps/downloader/seo_catalog.py`)
 
 1. Thêm key mới (ví dụ `"insta"`) vào tuple `SITE_KEYS`:
    ```python
@@ -57,7 +57,7 @@ Nhờ kiến trúc SOLID / Open-Closed trong `apps/downloader/`, các tầng `Mu
    ```
 2. Thêm entry `"insta": {"en": {...}, "vi": {...}}` vào `SEO_CATALOG` với đủ 24 key chuẩn (`key`, `brand`, `badge`, `platform_name`, `accent_color`, `subdomain`, `title`, `meta_description`, `keywords`, `h1`, `subtitle`, `placeholder`, `cta_button`, `supported_hint`, `features_title`, `features`, `steps_title`, `steps`, `faq_title`, `faqs`, `seo_article_title`, `seo_article_body`, và tùy chọn `playlist`).
 
-### 2. Khai báo Domain Allowlist (`backend/apps/downloader/services.py`)
+### 2. Khai báo Domain Allowlist (`apps/downloader/services.py`)
 
 Thêm domain vào `PLATFORM_DOMAINS` và nhãn hiển thị vào `PLATFORM_LABELS`:
 
@@ -80,8 +80,8 @@ PLATFORM_LABELS: dict[str, str] = {
 
 ### 3. Thêm link vào menu điều hướng & `robots.txt`
 
-- Mở `backend/templates/downloader/site.html` và `backend/templates/base.html` để thêm link `/<site_key>/` vào dropdown **Tools** nếu muốn hiển thị trên thanh điều hướng.
-- Mở `backend/apps/tools/web_views.py` (`robots_txt_view`) để thêm dòng `Sitemap: https://<site_key>.kaizan.io.vn/sitemap.xml`.
+- Mở `templates/downloader/site.html` và `templates/base.html` để thêm link `/<site_key>/` vào dropdown **Tools** nếu muốn hiển thị trên thanh điều hướng.
+- Mở `apps/tools/web_views.py` (`robots_txt_view`) để thêm dòng `Sitemap: https://<site_key>.kaizan.io.vn/sitemap.xml`.
 
 ### 4. Cấu hình DNS & Cloudflare Tunnel (khi lên production)
 
@@ -99,6 +99,6 @@ PLATFORM_LABELS: dict[str, str] = {
 
 ## ✅ Checklist kiểm tra
 
-- [ ] `python manage.py test` chạy xanh 100% (thêm test cho `site_key` mới trong `backend/apps/downloader/tests.py`, hoặc cập nhật test đếm `SITE_KEYS`)
+- [ ] `python manage.py test` chạy xanh 100% (thêm test cho `site_key` mới trong `apps/downloader/tests/`, hoặc cập nhật test đếm `SITE_KEYS`)
 - [ ] Truy cập `/<site_key>/`, `/en/<site_key>/`, `/vi/<site_key>/`, `/vn/<site_key>/` đều trả 200 và chuyển đổi ngôn ngữ EN/VN mượt mà
 - [ ] Truy cập `/<site_key>/sitemap.xml` trả XML gồm cặp URL `/en/` và `/vi/`

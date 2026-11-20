@@ -19,22 +19,20 @@ localhost:8081 → Nginx :80 ──┬── /static/ → /app/staticfiles/
 | Thành phần | Phiên bản | Ghi chú |
 |---|---|---|
 | Python | 3.14 | Dockerfile dùng `python:3.14-slim` |
-| yt-dlp | `2026.10.26` | pin trong `backend/requirements.txt` |
-| **ffmpeg** | bất kỳ | **Bắt buộc** để merge video+audio 1080p+ và convert MP3 |
+| yt-dlp | `2026.10.26` | pin trong `requirements.txt` |
+| **ffmpeg** | bất kỳ | **Bắt buộc** để merge video+audio 1080p+ và convert MP3 (đã được cài sẵn trong `deploy/hataro-web/django/Dockerfile`) |
 | Podman | rootless | trên Fedora Server |
 
 ### ffmpeg — điểm dễ bỏ sót nhất
 
 Trên YouTube, hầu hết các stream 1080p, 2K, 4K đều là **video-only** (`acodec == "none"`). `apps/downloader/streaming.py` dùng `ffmpeg -c copy` (`merge_response()`) để ghép trực tiếp URL video và URL audio thành fragmented MP4 / WebM ngay trên luồng stdout (`pipe:1`) mà không cần tạo file tạm trên đĩa. Nếu thiếu `ffmpeg` (`shutil.which("ffmpeg")` trả `None`), server sẽ fallback về plain proxy và file tải về ở 1080p+ sẽ không có tiếng.
 
-Thêm vào `deploy/hataro-web/django/Dockerfile`:
+`deploy/hataro-web/django/Dockerfile` đã cài sẵn `ffmpeg`:
 
 ```dockerfile
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 ```
-
-Đặt dòng này **trước** `COPY backend/ /app/` để Docker cache layer cài ffmpeg.
 
 Kiểm tra trong container:
 
@@ -53,7 +51,7 @@ Copy `deploy/hataro-web/django.env.example` → `deploy/hataro-web/django.env` r
 | `DJANGO_SECRET_KEY` | ✅ production | insecure key hardcode trong settings | Đổi thành chuỗi ngẫu nhiên ≥50 ký tự. Key mặc định chỉ dùng cho dev. |
 | `DJANGO_DEBUG` | ✅ production phải `false` | `true` | `false` sẽ tắt traceback chi tiết và bật các security header. |
 | `DJANGO_ALLOWED_HOSTS` | ✅ | `*` | Danh sách host, phân tách bởi dấu phẩy. Xem mục 5. |
-| `DATABASE_URL` | không | SQLite `backend/db.sqlite3` | `postgresql://user:pass@host:5432/db` (psycopg). Bỏ trống → fallback SQLite. |
+| `DATABASE_URL` | không | SQLite `db.sqlite3` | `postgresql://user:pass@host:5432/db` (psycopg). Bỏ trống → fallback SQLite. |
 | `CORS_ALLOW_ALL_ORIGINS` | không | `true` | Đặt `false` khi chỉ phục vụ 1 domain và khai báo `CORS_ALLOWED_ORIGINS`. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | không | trống | OAuth Google qua django-allauth. Để trống nếu chưa dùng social login. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | không | trống | OAuth GitHub. |
@@ -69,14 +67,13 @@ python -c "import secrets; print(secrets.token_urlsafe(64))"
 
 ## 3. Bẫy WhiteNoise: CSS trả 404
 
-**Đây là lỗi đã gặp thật khi dev.** `STATICFILES_STORAGE` là `whitenoise.storage.CompressedStaticFilesStorage`, nên WhiteNoise phục vụ file từ `STATIC_ROOT` (`backend/staticfiles/`), **không** phải `backend/static/`.
+**Đây là lỗi đã gặp thật khi dev.** `STATICFILES_STORAGE` là `whitenoise.storage.CompressedStaticFilesStorage`, nên WhiteNoise phục vụ file từ `STATIC_ROOT` (`staticfiles/`), **không** phải `static/`.
 
-Thêm file CSS vào `backend/static/` mà không collectstatic → trình duyệt nhận 404, trang hiện không style.
+Thêm file CSS vào `static/` mà không collectstatic → trình duyệt nhận 404, trang hiện không style.
 
-Luôn chạy trước khi chạy server:
+Luôn chạy trước khi chạy server (hoặc dùng `.\dev.ps1` ở thư mục gốc):
 
 ```powershell
-cd backend
 .\.venv\Scripts\python.exe manage.py collectstatic --noinput
 ```
 

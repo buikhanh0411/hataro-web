@@ -54,9 +54,32 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in ("true", "1", "yes")
 ALLOWED_HOSTS = list(
     dict.fromkeys(
         _env_list("DJANGO_ALLOWED_HOSTS", "*")
-        + [".kaizan.io.vn", ".hataro.site", "kaizan.io.vn", "hataro.site", "localhost", "127.0.0.1", "testserver"]
+        + [
+            ".hyuka.store",
+            "hyuka.store",
+            ".kaizan.io.vn",
+            ".hataro.site",
+            "kaizan.io.vn",
+            "hataro.site",
+            "localhost",
+            "127.0.0.1",
+            "testserver",
+        ]
     )
 )
+
+def _build_csrf_trusted_origins(hosts: list[str]) -> list[str]:
+    origins = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS", "")
+    for host in hosts:
+        if not host or host in ("*", "localhost", "127.0.0.1", "testserver"):
+            continue
+        pattern = f"*.{host[1:]}" if host.startswith(".") else host
+        origins.append(f"https://{pattern}")
+    return list(dict.fromkeys(origins))
+
+
+CSRF_TRUSTED_ORIGINS = _build_csrf_trusted_origins(ALLOWED_HOSTS)
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 
 # Application definition

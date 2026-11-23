@@ -104,12 +104,11 @@ chmod +x deploy/docker/setup-ubuntu.sh deploy/docker/update.sh
 
 Các tuỳ chọn của `deploy/docker/update.sh`:
 - `--branch <name>`: đổi nhánh git (mặc định `master`)
-- `--no-pull`: bỏ qua `git pull`, deploy trực tiếp từ working tree hiện tại
-- `--build`: build image cục bộ thay vì pull từ GHCR
-- `--no-cache`: rebuild sạch không dùng cache (tự bật `--build`, nên dùng khi nâng cấp `yt-dlp`)
+- `--no-pull`: bỏ qua `git pull`, build trực tiếp từ working tree hiện tại
+- `--no-cache`: rebuild sạch không dùng cache (nên dùng khi nâng cấp `yt-dlp`)
 - `--with-tunnel` / `--no-tunnel`: bật/tắt container `cloudflared` (mặc định tự bật nếu `CLOUDFLARE_TUNNEL_TOKEN` có giá trị)
 
-`update.sh` tự động: kiểm tra `.env` → `git pull --ff-only` → backup SQLite vào `deploy/docker/backups/` (giữ 7 bản gần nhất) → pull image mới nhất từ GHCR (hoặc build local) → `migrate` → `seed_tools` → `docker compose up -d --remove-orphans` → kiểm tra HTTP 200 `/robots.txt` và `ffmpeg` → dọn image cũ.
+`update.sh` tự động: kiểm tra `.env` → `git pull --ff-only` → backup SQLite vào `deploy/docker/backups/` (giữ 7 bản gần nhất) → `docker compose build` → `migrate` → `seed_tools` → `docker compose up -d --remove-orphans` → kiểm tra HTTP 200 `/robots.txt` và `ffmpeg` → dọn image cũ.
 
 ### CI/CD tự động (GitHub Actions)
 

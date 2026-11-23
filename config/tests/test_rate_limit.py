@@ -49,6 +49,8 @@ class GlobalRateLimitMiddlewareTests(TestCase):
     def test_limits_are_isolated_per_ip(self):
         self.assertEqual(self.client.get("/about/", REMOTE_ADDR="10.0.0.1").status_code, 200)
         self.assertEqual(self.client.get("/about/", REMOTE_ADDR="10.0.0.1").status_code, 429)
+
+        # Different IP still gets its own quota
         self.assertEqual(self.client.get("/about/", REMOTE_ADDR="10.0.0.2").status_code, 200)
 
     @override_settings(
@@ -63,6 +65,7 @@ class GlobalRateLimitMiddlewareTests(TestCase):
         }
     )
     def test_uses_cloudflare_and_forwarded_ip_headers_when_trusted(self):
+        # Same REMOTE_ADDR (nginx/tunnel), different CF-Connecting-IP
         r1 = self.client.get(
             "/about/", REMOTE_ADDR="127.0.0.1", HTTP_CF_CONNECTING_IP="203.0.113.10"
         )
@@ -76,6 +79,7 @@ class GlobalRateLimitMiddlewareTests(TestCase):
         self.assertEqual(r2.status_code, 429)
         self.assertEqual(r3.status_code, 200)
 
+        # Fallback to first IP in X-Forwarded-For
         x1 = self.client.get(
             "/about/", REMOTE_ADDR="127.0.0.1", HTTP_X_FORWARDED_FOR="198.51.100.5, 10.0.0.1"
         )

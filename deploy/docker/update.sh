@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 #  hataro-web — Ubuntu Production Update Script (Docker Compose + Cloudflare)
-#  Pulls latest code & GHCR image, backs up SQLite (if used), runs migrations,
+#  Pulls latest code, backs up SQLite (if used), builds image, runs migrations,
 #  recreates containers, and verifies health + ffmpeg.
 # ==============================================================================
 set -euo pipefail
@@ -118,6 +118,7 @@ if docker ps -a --format '{{.Names}}' | grep -qx 'hataro-web-django'; then
         BACKUP_FILE="${BACKUP_DIR}/db_${STAMP}.sqlite3"
         log "Backing up SQLite database to ${BACKUP_FILE}..."
         docker cp hataro-web-django:/app/data/db.sqlite3 "${BACKUP_FILE}"
+        # Keep only the 7 most recent backups
         ls -1t "${BACKUP_DIR}"/db_*.sqlite3 2>/dev/null | tail -n +8 | xargs -r rm -f
         ok "Backup saved"
     fi

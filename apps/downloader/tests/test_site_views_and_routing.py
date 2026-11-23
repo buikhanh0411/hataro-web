@@ -60,6 +60,17 @@ class DownloaderViewAndMultiSiteTests(TestCase):
         self.assertIn("https://snaptik.kaizan.io.vn/en/", xml)
         self.assertIn("https://snaptik.kaizan.io.vn/vi/", xml)
 
+    def test_root_sitemap_only_includes_the_three_downloader_tools(self):
+        resp = self.client.get("/sitemap.xml", HTTP_HOST="hyuka.store")
+        self.assertEqual(resp.status_code, 200)
+        xml = resp.content.decode("utf-8")
+        for site_key in SITE_KEYS:
+            self.assertIn(f"<loc>https://hyuka.store/en/{site_key}/</loc>", xml)
+            self.assertIn(f"<loc>https://hyuka.store/vi/{site_key}/</loc>", xml)
+        self.assertNotIn("/tools/", xml)
+        self.assertNotIn("/about/", xml)
+        self.assertEqual(xml.count("<url>"), len(SITE_KEYS) * 2)
+
     def test_search_form_posts_to_the_site_page_on_routes_and_subdomains(self):
         cases = [
             ("/y2mate/", None, 'action="/en/y2mate/"'),

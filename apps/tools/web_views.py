@@ -6,6 +6,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 
+from apps.downloader.seo_catalog import SITE_KEYS
 from apps.tools.models import Tool, ToolImage, ToolSpec, ToolChangelog, ToolComment
 
 
@@ -115,39 +116,67 @@ def theme_toggle_view(request: HttpRequest) -> HttpResponse:
     return response
 
 
+def _base_origin(request: HttpRequest) -> str:
+    host = request.get_host().split(":")[0]
+    is_local = host.startswith("localhost") or host.startswith("127.")
+    scheme = "http" if is_local else "https"
+    return f"{scheme}://{host}"
+
+
 def robots_txt_view(request: HttpRequest) -> HttpResponse:
+    base = _base_origin(request)
+    sub_key = getattr(request, "downloader_site_key", None)
+    if sub_key in SITE_KEYS:
+        sitemaps = [f"Sitemap: {base}/sitemap.xml"]
+    else:
+        sitemaps = [f"Sitemap: {base}/sitemap.xml"] + [
+            f"Sitemap: {base}/{key}/sitemap.xml" for key in SITE_KEYS
+        ]
+
     lines = [
         "User-agent: *",
         "Allow: /",
         "",
-        "Sitemap: https://kaizan.io.vn/sitemap.xml",
-        "Sitemap: https://y2mate.kaizan.io.vn/sitemap.xml",
-        "Sitemap: https://snaptik.kaizan.io.vn/sitemap.xml",
-        "Sitemap: https://snapsound.kaizan.io.vn/sitemap.xml",
+        *sitemaps,
     ]
     return HttpResponse("\n".join(lines), content_type="text/plain")
 
 
 def portfolio_sitemap_view(request: HttpRequest) -> HttpResponse:
-    base = "https://kaizan.io.vn"
-    tools = Tool.objects.all().values_list("slug", flat=True)
-
-    urls = [
-        (f"{base}/", "1.0", "weekly"),
-        (f"{base}/tools/", "0.9", "weekly"),
-        (f"{base}/about/", "0.7", "monthly"),
-    ]
-    for slug in tools:
-        urls.append((f"{base}/tools/{slug}/", "0.8", "weekly"))
+    """Root /sitemap.xml — lists only the 3 downloader tools (EN + VI with hreflang)."""
+    base = _base_origin(request)
 
     xml_items = []
-    for loc, priority, freq in urls:
+    for site_key in SITE_KEYS:
+        en_url = f"{base}/en/{site_key}/"
+        vi_url = f"{base}/vi/{site_key}/"
+        alternates = (
+            f'    <xhtml:link rel="alternate" hreflang="en" href="{en_url}" />\n'
+            f'    <xhtml:link rel="alternate" hreflang="vi" href="{vi_url}" />\n'
+            f'    <xhtml:link rel="alternate" hreflang="x-default" href="{en_url}" />'
+        )
         xml_items.append(
-            f"  <url>\n    <loc>{loc}</loc>\n    <changefreq>{freq}</changefreq>\n    <priority>{priority}</priority>\n  </url>"
+            f"  <url>\n"
+            f"    <loc>{en_url}</loc>\n"
+            f"{alternates}\n"
+            f"    <changefreq>weekly</changefreq>\n"
+            f"    <priority>1.0</priority>\n"
+            f"  </url>"
+        )
+        xml_items.append(
+            f"  <url>\n"
+            f"    <loc>{vi_url}</loc>\n"
+            f"{alternates}\n"
+            f"    <changefreq>weekly</changefreq>\n"
+            f"    <priority>0.8</priority>\n"
+            f"  </url>"
         )
 
-    xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
-    xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-    xml += "\n".join(xml_items)
-    xml += "\n</urlset>"
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
+        '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+        + "\n".join(xml_items)
+        + "\n</urlset>"
+    )
     return HttpResponse(xml, content_type="application/xml")

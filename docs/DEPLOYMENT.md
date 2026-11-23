@@ -83,7 +83,54 @@ Nếu CSS vẫn 404 sau khi collectstatic: hard refresh (`Ctrl+Shift+R`) — tr�
 
 ---
 
-## 4. Build & chạy (Podman)
+## 4. Build & chạy (Ubuntu — Docker Compose + Cloudflare Tunnel)
+
+Dành cho server Ubuntu 22.04 / 24.04 dùng Docker Engine + Docker Compose plugin (`deploy/docker/`):
+
+```bash
+# 1. Cài đặt lần đầu trên Ubuntu (cài Docker, tạo deploy/docker/.env kèm SECRET_KEY)
+chmod +x deploy/docker/setup-ubuntu.sh deploy/docker/update.sh
+./deploy/docker/setup-ubuntu.sh
+
+# 2. Chỉnh cấu hình thật trong deploy/docker/.env
+#    - Nếu chạy cloudflared ngay trong Docker: điền CLOUDFLARE_TUNNEL_TOKEN
+#      và trong Cloudflare Zero Trust Dashboard trỏ Public Hostname về http://nginx:80
+#    - Nếu chạy cloudflared trên host: để trống CLOUDFLARE_TUNNEL_TOKEN
+#      và trỏ về http://127.0.0.1:8081
+
+# 3. Deploy / cập nhật production mỗi lần có code mới
+./deploy/docker/update.sh
+```
+
+Các tuỳ chọn của `deploy/docker/update.sh`:
+- `--branch <name>`: đổi nhánh git (mặc định `master`)
+- `--no-pull`: bỏ qua `git pull`, deploy trực tiếp từ working tree hiện tại
+- `--build`: build image cục bộ thay vì pull từ GHCR
+- `--no-cache`: rebuild sạch không dùng cache (tự bật `--build`, nên dùng khi nâng cấp `yt-dlp`)
+- `--with-tunnel` / `--no-tunnel`: bật/tắt container `cloudflared` (mặc định tự bật nếu `CLOUDFLARE_TUNNEL_TOKEN` có giá trị)
+
+`update.sh` tự động: kiểm tra `.env` → `git pull --ff-only` → backup SQLite vào `deploy/docker/backups/` (giữ 7 bản gần nhất) → pull image mới nhất từ GHCR (hoặc build local) → `migrate` → `seed_tools` → `docker compose up -d --remove-orphans` → kiểm tra HTTP 200 `/robots.txt` và `ffmpeg` → dọn image cũ.
+
+### CI/CD tự động (GitHub Actions)
+
+Workflow `.github/workflows/build.yml` tự động chạy:
+1. **CI (`test`)** (mỗi `push` / `pull_request` vào `master`): cài Python 3.14, chạy `manage.py check`, `makemigrations --check --dry-run`, `manage.py test`.
+2. **Build & Push GHCR (`build`)**: đẩy image mới lên `ghcr.io/buikhanh0411/hataro-web-django:latest` và `hataro-web-nginx:latest`.
+3. **CD (`deploy`)** (sau khi build xong): SSH vào server Ubuntu và gọi `./deploy/docker/update.sh --branch master` để pull image mới từ GHCR, migrate và restart.
+
+Cấu hình GitHub Repository Secrets (**Settings → Secrets and variables → Actions**):
+
+| Secret | Bắt buộc | Ghi chú |
+|---|---|---|
+| `SSH_HOST` | ✅ | IP hoặc domain SSH tới server Ubuntu |
+| `SSH_USER` | ✅ | User Ubuntu (đã nằm trong group `docker`) |
+| `SSH_KEY` | ✅ | Private SSH key (khớp với `~/.ssh/authorized_keys` trên server) |
+| `SSH_PORT` | không | Mặc định `22` |
+| `DEPLOY_DIR` | không | Đường dẫn repo trên server, mặc định `~/hataro-web` |
+
+---
+
+## 4b. Build & chạy (Podman — Fedora Server)
 
 ```bash
 cd deploy/hataro-web

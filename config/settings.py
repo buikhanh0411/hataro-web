@@ -96,6 +96,7 @@ MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "apps.downloader.middleware.MultiSiteHostMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    "config.middleware.GlobalRateLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -104,6 +105,26 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+# Global per-IP rate limiting (managed via env / settings.RATE_LIMIT).
+# Disabled automatically during `manage.py test` so rapid test requests never hit 429;
+# rate-limit tests re-enable it explicitly with @override_settings(RATE_LIMIT=...).
+RATE_LIMIT = {
+    "ENABLED": (
+        False
+        if "test" in sys.argv
+        else os.environ.get("RATE_LIMIT_ENABLED", "true").lower() in ("true", "1", "yes")
+    ),
+    "REQUESTS_PER_MINUTE": int(os.environ.get("RATE_LIMIT_PER_MINUTE", "60")),
+    "WINDOW_SECONDS": int(os.environ.get("RATE_LIMIT_WINDOW_SECONDS", "60")),
+    "TRUST_PROXY_HEADERS": os.environ.get("RATE_LIMIT_TRUST_PROXY_HEADERS", "true").lower()
+    in ("true", "1", "yes"),
+    "EXEMPT_PATHS": tuple(
+        _env_list("RATE_LIMIT_EXEMPT_PATHS", "/static/,/media/,/robots.txt,/favicon.ico")
+    ),
+    "EXEMPT_IPS": set(_env_list("RATE_LIMIT_EXEMPT_IPS", "")),
+    "CACHE_ALIAS": "default",
+}
 
 CORS_ALLOW_ALL_ORIGINS = os.environ.get("CORS_ALLOW_ALL_ORIGINS", "true").lower() in (
     "true",

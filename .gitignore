@@ -18,3 +18,4 @@ staticfiles/
 *.env
 .worktrees/
 .superpowers/
+deploy/docker/backups/

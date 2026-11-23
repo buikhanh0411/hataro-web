@@ -3,14 +3,58 @@ name: Build and push images
 on:
   push:
     branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
+    inputs:
+      no_cache:
+        description: "Build Docker images without cache (e.g. yt-dlp upgrade)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   REGISTRY: ghcr.io
   OWNER: buikhanh0411
 
 jobs:
+  test:
+    name: CI (Django Checks & Tests)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: "requirements.txt"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: System & migration checks
+        env:
+          DJANGO_DEBUG: "true"
+        run: |
+          python manage.py check
+          python manage.py makemigrations --check --dry-run
+
+      - name: Run test suite
+        run: python manage.py test --verbosity=2
+
   build:
+    name: Build & Push GHCR (${{ matrix.name }})
+    needs: test
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -42,8 +86,49 @@ jobs:
           context: .
           file: ${{ matrix.dockerfile }}
           push: true
+          no-cache: ${{ github.event.inputs.no_cache == 'true' }}
           tags: |
             ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.name }}:latest
             ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.name }}:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    name: CD (Deploy to Ubuntu Production)
+    needs: build
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/master') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment secrets
+        id: secrets_check
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+        run: |
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Skipping CD deploy — add SSH_HOST, SSH_USER, SSH_KEY in Repo Settings → Secrets → Actions."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy via SSH (pull GHCR image & restart)
+        if: steps.secrets_check.outputs.configured == 'true'
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT || 22 }}
+          envs: DEPLOY_DIR
+          script: |
+            set -euo pipefail
+            TARGET_DIR="${DEPLOY_DIR:-$HOME/hataro-web}"
+            cd "$TARGET_DIR"
+            ./deploy/docker/update.sh --branch master
+        env:
+          DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}

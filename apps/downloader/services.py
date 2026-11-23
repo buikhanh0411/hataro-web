@@ -719,6 +719,14 @@ class YtDlpService:
             "skip_download": True,
             "extract_flat": flat,
         }
+        if not flat:
+            opts["extractor_args"] = {
+                "youtube": {
+                    # Bypass YouTube SABR-only streaming restrictions (e.g. YouTube Kids)
+                    # where the default web client fails or returns only storyboards.
+                    "player_client": ["android", "web"],
+                }
+            }
         if playlist_end is not None:
             opts["playlistend"] = playlist_end
 

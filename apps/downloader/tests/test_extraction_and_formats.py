@@ -73,6 +73,38 @@ class YtDlpServiceTests(TestCase):
         )
 
     @patch("apps.downloader.services.yt_dlp.YoutubeDL")
+    def test_extract_media_passes_android_and_web_youtube_player_clients(self, mock_ydl_cls):
+        """Single-video extraction must include the android client to bypass YouTube SABR-only videos."""
+        info = {
+            "id": "_GGuteoP5Yo",
+            "title": "DADDY",
+            "webpage_url": "https://www.youtube.com/watch?v=_GGuteoP5Yo",
+            "formats": [
+                {
+                    "format_id": "18",
+                    "ext": "mp4",
+                    "height": 360,
+                    "vcodec": "avc1.42001E",
+                    "acodec": "mp4a.40.2",
+                    "protocol": "https",
+                    "url": "https://cdn.example.com/v360.mp4",
+                }
+            ],
+        }
+        mock_ydl_cls.return_value.__enter__.return_value.extract_info.return_value = info
+        mock_ydl_cls.return_value.__enter__.return_value.sanitize_info.side_effect = lambda x: x
+
+        media = YtDlpService.extract_media("https://youtu.be/_GGuteoP5Yo", "y2mate")
+
+        called_opts = mock_ydl_cls.call_args[0][0]
+        self.assertEqual(
+            called_opts["extractor_args"]["youtube"]["player_client"],
+            ["android", "web"],
+        )
+        self.assertEqual(len(media["video_formats"]), 1)
+        self.assertEqual(media["video_formats"][0]["format_id"], "18")
+
+    @patch("apps.downloader.services.yt_dlp.YoutubeDL")
     def test_fallback_format_never_invents_a_height(self, mock_ydl_cls):
         """With no format list, an unlabelled stream must stay height 0."""
         info = {

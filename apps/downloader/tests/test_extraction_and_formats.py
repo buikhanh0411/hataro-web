@@ -73,8 +73,10 @@ class YtDlpServiceTests(TestCase):
         )
 
     @patch("apps.downloader.services.yt_dlp.YoutubeDL")
-    def test_extract_media_passes_android_and_web_youtube_player_clients(self, mock_ydl_cls):
-        """Single-video extraction must include the android client to bypass YouTube SABR-only videos."""
+    def test_extract_media_uses_default_clients_first_and_falls_back_to_android_on_failure(
+        self, mock_ydl_cls
+    ):
+        """Default clients must run first (for 1080p/4K); android fallback runs only when default fails."""
         info = {
             "id": "_GGuteoP5Yo",
             "title": "DADDY",
@@ -91,14 +93,27 @@ class YtDlpServiceTests(TestCase):
                 }
             ],
         }
-        mock_ydl_cls.return_value.__enter__.return_value.extract_info.return_value = info
-        mock_ydl_cls.return_value.__enter__.return_value.sanitize_info.side_effect = lambda x: x
+        first_ctx = MagicMock()
+        first_ctx.__enter__.return_value = first_ctx
+        first_ctx.extract_info.side_effect = RuntimeError(
+            "ERROR: [youtube] _GGuteoP5Yo: This video is not available"
+        )
+
+        second_ctx = MagicMock()
+        second_ctx.__enter__.return_value = second_ctx
+        second_ctx.extract_info.return_value = info
+        second_ctx.sanitize_info.side_effect = lambda x: x
+
+        mock_ydl_cls.side_effect = [first_ctx, second_ctx]
 
         media = YtDlpService.extract_media("https://youtu.be/_GGuteoP5Yo", "y2mate")
 
-        called_opts = mock_ydl_cls.call_args[0][0]
+        self.assertEqual(mock_ydl_cls.call_count, 2)
+        first_opts = mock_ydl_cls.call_args_list[0][0][0]
+        second_opts = mock_ydl_cls.call_args_list[1][0][0]
+        self.assertNotIn("extractor_args", first_opts)
         self.assertEqual(
-            called_opts["extractor_args"]["youtube"]["player_client"],
+            second_opts["extractor_args"]["youtube"]["player_client"],
             ["android", "web"],
         )
         self.assertEqual(len(media["video_formats"]), 1)

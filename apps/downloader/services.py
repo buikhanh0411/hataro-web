@@ -698,6 +698,33 @@ class YtDlpService:
         no_ansi = cls._ANSI_ESCAPE_RE.sub("", raw or "").strip()
         return cls._YTDLP_PREFIX_RE.sub("", no_ansi).strip() or no_ansi
 
+    _YOUTUBE_FALLBACK_EXTRACTOR_ARGS = {
+        "youtube": {
+            # Fallback for YouTube Kids / SABR-only videos where default clients
+            # return "This video is not available" or storyboards only.
+            "player_client": ["android", "web"],
+        }
+    }
+
+    @staticmethod
+    def _has_direct_media_stream(info: dict[str, Any]) -> bool:
+        """Return True if info contains at least one direct HTTP(S) video or audio format."""
+        if not info:
+            return False
+        entries = info.get("entries")
+        target = entries[0] if isinstance(entries, list) and entries else info
+        if not isinstance(target, dict):
+            return False
+        for fmt in target.get("formats") or []:
+            if not fmt.get("url"):
+                continue
+            protocol = (fmt.get("protocol") or "").lower()
+            if protocol and protocol not in ("https", "http"):
+                continue
+            if (fmt.get("vcodec") or "none") != "none" or (fmt.get("acodec") or "none") != "none":
+                return True
+        return bool(target.get("url"))
+
     @classmethod
     def _run_ytdlp(
         cls,
@@ -709,7 +736,9 @@ class YtDlpService:
     ) -> dict[str, Any]:
         """Run yt-dlp with given options and return sanitized info dict.
 
-        Single place for yt-dlp invocation + error translation.
+        Uses yt-dlp's default player clients first (preserving 1080p/2K/4K + audio),
+        and falls back to the Android client only when default extraction fails or
+        yields no direct HTTP(S) streams (e.g. YouTube Kids / SABR-only videos).
         """
         opts: dict[str, Any] = {
             "quiet": True,
@@ -719,22 +748,30 @@ class YtDlpService:
             "skip_download": True,
             "extract_flat": flat,
         }
-        if not flat:
-            opts["extractor_args"] = {
-                "youtube": {
-                    # Bypass YouTube SABR-only streaming restrictions (e.g. YouTube Kids)
-                    # where the default web client fails or returns only storyboards.
-                    "player_client": ["android", "web"],
-                }
-            }
         if playlist_end is not None:
             opts["playlistend"] = playlist_end
 
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
                 raw_info = ydl.extract_info(url, download=False)
-                return ydl.sanitize_info(raw_info) if raw_info else {}
+                info = ydl.sanitize_info(raw_info) if raw_info else {}
+            if not flat and not cls._has_direct_media_stream(info):
+                fallback_opts = {**opts, "extractor_args": cls._YOUTUBE_FALLBACK_EXTRACTOR_ARGS}
+                with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                    raw_info = ydl.extract_info(url, download=False)
+                    fallback_info = ydl.sanitize_info(raw_info) if raw_info else {}
+                if cls._has_direct_media_stream(fallback_info):
+                    return fallback_info
+            return info
         except Exception as exc:
+            if not flat:
+                try:
+                    fallback_opts = {**opts, "extractor_args": cls._YOUTUBE_FALLBACK_EXTRACTOR_ARGS}
+                    with yt_dlp.YoutubeDL(fallback_opts) as ydl:
+                        raw_info = ydl.extract_info(url, download=False)
+                        return ydl.sanitize_info(raw_info) if raw_info else {}
+                except Exception:
+                    pass
             clean_err = cls._clean_ytdlp_error(str(exc))
             lower_err = clean_err.lower()
             if (

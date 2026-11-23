@@ -169,8 +169,8 @@ for _ in $(seq 1 30); do
 done
 
 if [[ "${READY}" != true ]]; then
-    err "Health check failed after 30s! Recent Django logs:"
-    docker compose "${COMPOSE_ARGS[@]}" logs --tail 50 django
+    err "Health check failed after 30s! Recent Nginx & Django logs:"
+    docker compose "${COMPOSE_ARGS[@]}" logs --tail 30 nginx django
     exit 1
 fi
 ok "HTTP health check passed (200 OK)"

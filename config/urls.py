@@ -2,7 +2,13 @@ from django.contrib import admin
 from django.urls import path, include
 from django.views.generic import RedirectView
 
-from apps.accounts.web_views import login_view, register_view, logout_view
+from apps.accounts.web_views import (
+    google_callback_view,
+    google_login_view,
+    login_view,
+    logout_view,
+    register_view,
+)
 from apps.downloader.views import pricing_view
 from apps.tools.web_views import (
     home_view,
@@ -25,6 +31,10 @@ urlpatterns = [
 
     # SSR Auth pages
     path('login/', login_view, name='login'),
+    path('login/google/', google_login_view, name='google-login'),
+    path('login/google/callback/', google_callback_view, name='google-callback'),
+    path('login/callback', google_callback_view, name='google-callback-legacy'),
+    path('login/callback/', google_callback_view, name='google-callback-legacy-slash'),
     path('register/', register_view, name='register'),
     path('logout/', logout_view, name='logout'),
 

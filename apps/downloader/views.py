@@ -1,12 +1,4 @@
-"""Downloader views — SSR pages for Y2Mate, SnapTik, SnapSound.
-
-Responsibilities are split cleanly:
-  - URL building        → _SiteUrlBuilder (single place for scheme/host/path logic)
-  - Subdomain resolving → _resolve_site_key() (DRY — called once per view)
-  - Tier decisions      → QuotaService.for_request() (single source of truth)
-  - Streaming transport → apps.downloader.streaming (no HTTP here)
-  - Each view function  → one clear flow: resolve → validate → act → respond
-"""
+"""Server-rendered downloader pages and download endpoints."""
 import json
 from urllib.parse import urlencode
 
@@ -20,6 +12,7 @@ from django.http import (
 from django.template.loader import render_to_string
 
 from apps.downloader import streaming
+from apps.downloader.site_urls import SiteUrls, sitemap_response
 from apps.downloader.seo_catalog import SITE_KEYS, get_site_seo, build_site_json_ld
 from apps.downloader.services import (
     DownloaderError,
@@ -53,10 +46,6 @@ def _resolve_site_key(request: HttpRequest, site_key: str) -> str:
     """Return the effective site_key, preferring subdomain override."""
     sub = getattr(request, "downloader_site_key", None)
     return sub if sub else site_key
-
-
-def _is_subdomain(request: HttpRequest) -> bool:
-    return bool(getattr(request, "downloader_site_key", None))
 
 
 def _detect_lang(request: HttpRequest) -> str:
@@ -144,76 +133,6 @@ def _try_record_download(
     return None
 
 
-def _is_over_cap(result: dict, max_height: int) -> bool:
-    """Whether a resolved video exceeds ``max_height``.
-
-    A known height is a plain comparison. An unknown height (0/missing) can only
-    be "over" a *finite* cap — R9 fails closed at the capped tiers, but an
-    unlimited tier accepts it, because nothing unknown can exceed infinity.
-    Treating it as over-cap for VIP would refuse a stream the tier allows and
-    upsell a pass the user already has.
-
-    Audio never reaches this check — callers gate it on ``result["is_video"]``.
-    """
-    height = result["height"]
-    if height > max_height:
-        return True
-    if height <= 0:
-        return max_height < QuotaService.VIP_MAX_HEIGHT
-    return False
-
-
-class _SiteUrlBuilder:
-    """Builds canonical, hreflang, and sitemap URLs for a downloader site.
-
-    Single Responsibility: all URL construction logic lives here.
-    Open/Closed: new URL types can be added as methods without modifying existing ones.
-    """
-
-    def __init__(self, request: HttpRequest, site_key: str):
-        host = request.get_host().split(":")[0]
-        is_local = host.startswith("localhost") or host.startswith("127.")
-        self._scheme = "http" if is_local else "https"
-        self._host = host
-        self._is_subdomain = _is_subdomain(request)
-        self._site_key = site_key
-
-    def _base(self) -> str:
-        return f"{self._scheme}://{self._host}"
-
-    def site_path(self, lang: str) -> str:
-        """Return the path portion for EN or VI."""
-        if self._is_subdomain:
-            if lang == "vi":
-                return "/vi/"
-            if lang == "en":
-                return "/en/"
-            return "/"
-        if lang == "vi":
-            return f"/vi/{self._site_key}/"
-        if lang == "en":
-            return f"/en/{self._site_key}/"
-        return f"/{self._site_key}/"
-
-    def canonical(self, lang: str) -> str:
-        return self._base() + self.site_path(lang)
-
-    def hreflangs(self) -> list[dict[str, str]]:
-        base = self._base()
-        en = base + self.site_path("en")
-        vi = base + self.site_path("vi")
-        return [
-            {"lang": "en", "url": en},
-            {"lang": "vi", "url": vi},
-            {"lang": "x-default", "url": en},
-        ]
-
-    def sitemap_pair(self) -> tuple[str, str]:
-        """Return (en_url, vi_url) for sitemap XML."""
-        base = self._base()
-        return base + self.site_path("en"), base + self.site_path("vi")
-
-
 def _site_context(
     request: HttpRequest,
     site_key: str,
@@ -236,7 +155,7 @@ def _site_context(
     seo = get_site_seo(site_key, lang)
     seo_en = get_site_seo(site_key, "en")
     seo_vi = get_site_seo(site_key, "vi")
-    urls = _SiteUrlBuilder(request, site_key)
+    urls = SiteUrls(request, site_key)
     canonical = urls.canonical(lang)
 
     # The form must post back to the *site page*, not to whatever route rendered
@@ -409,7 +328,7 @@ def downloader_download_view(request: HttpRequest, site_key: str = ""):
     # 6. The cap is a hard gate, checked on the *final* result. An explicit
     #    format above the cap is a refusal rather than a degradation. A video
     #    with an unknown height counts as over-cap (fail closed).
-    if result["is_video"] and _is_over_cap(result, quota.max_height):
+    if result["is_video"] and QualityGate.exceeds_video_cap(result["height"], quota.max_height):
         return _render_site(
             request, site_key, lang, status=403, quota=quota,
             submitted_url=raw_url, quota_notice=_quality_message(request),
@@ -478,32 +397,7 @@ def downloader_sitemap_view(request: HttpRequest, site_key: str = "") -> HttpRes
     if site_key not in SITE_KEYS:
         return HttpResponse("Not Found", status=404)
 
-    # 2. Build URLs (reuse builder — DRY)
-    urls = _SiteUrlBuilder(request, site_key)
-    en_url, vi_url = urls.sitemap_pair()
-
-    # 3. Render XML
-    xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
-        xmlns:xhtml="http://www.w3.org/1999/xhtml">
-  <url>
-    <loc>{en_url}</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="{en_url}" />
-    <xhtml:link rel="alternate" hreflang="vi" href="{vi_url}" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="{en_url}" />
-    <changefreq>weekly</changefreq>
-    <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>{vi_url}</loc>
-    <xhtml:link rel="alternate" hreflang="en" href="{en_url}" />
-    <xhtml:link rel="alternate" hreflang="vi" href="{vi_url}" />
-    <xhtml:link rel="alternate" hreflang="x-default" href="{en_url}" />
-    <changefreq>weekly</changefreq>
-    <priority>0.8</priority>
-  </url>
-</urlset>"""
-    return HttpResponse(xml.strip(), content_type="application/xml")
+    return sitemap_response(request, (site_key,))
 
 
 def pricing_view(request: HttpRequest) -> HttpResponse:

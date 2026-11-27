@@ -7,6 +7,8 @@ from django.shortcuts import get_object_or_404
 from django.template.loader import render_to_string
 
 from apps.downloader.seo_catalog import SITE_KEYS
+from apps.downloader.site_urls import site_origin, sitemap_response
+from apps.tools.services import CommentService
 from apps.tools.models import Tool, ToolImage, ToolSpec, ToolChangelog, ToolComment
 
 
@@ -76,15 +78,17 @@ def tool_detail_view(request: HttpRequest, slug: str) -> HttpResponse:
     changelogs = ToolChangelog.objects.filter(tool=tool).order_by("-release_date")
     comments = ToolComment.objects.filter(tool=tool).order_by("-created_at")
 
+    comment_error = ""
+    comment_body = ""
     # Handle comment submission
     if request.method == "POST" and request.user.is_authenticated:
-        body = request.POST.get("content", "").strip()
-        if body:
-            ToolComment.objects.create(
-                tool=tool,
-                user=request.user,
-                content=body,
-            )
+        comment_body = request.POST.get("content", "")
+        try:
+            CommentService.add_comment(tool, request.user, comment_body)
+        except ValueError as exc:
+            active_tab = "comments"
+            comment_error = str(exc)
+        else:
             return HttpResponseRedirect(f"/tools/{slug}/?tab=comments")
 
     context = {
@@ -95,6 +99,8 @@ def tool_detail_view(request: HttpRequest, slug: str) -> HttpResponse:
         "specs": specs,
         "changelogs": changelogs,
         "comments": comments,
+        "comment_error": comment_error,
+        "comment_body": comment_body,
         "comments_count": comments.count(),
     }
     html = render_to_string("portfolio/tool_detail.html", context, request=request)
@@ -116,15 +122,8 @@ def theme_toggle_view(request: HttpRequest) -> HttpResponse:
     return response
 
 
-def _base_origin(request: HttpRequest) -> str:
-    host = request.get_host().split(":")[0]
-    is_local = host.startswith("localhost") or host.startswith("127.")
-    scheme = "http" if is_local else "https"
-    return f"{scheme}://{host}"
-
-
 def robots_txt_view(request: HttpRequest) -> HttpResponse:
-    base = _base_origin(request)
+    base = site_origin(request)
     sub_key = getattr(request, "downloader_site_key", None)
     if sub_key in SITE_KEYS:
         sitemaps = [f"Sitemap: {base}/sitemap.xml"]
@@ -144,39 +143,4 @@ def robots_txt_view(request: HttpRequest) -> HttpResponse:
 
 def portfolio_sitemap_view(request: HttpRequest) -> HttpResponse:
     """Root /sitemap.xml — lists only the 3 downloader tools (EN + VI with hreflang)."""
-    base = _base_origin(request)
-
-    xml_items = []
-    for site_key in SITE_KEYS:
-        en_url = f"{base}/en/{site_key}/"
-        vi_url = f"{base}/vi/{site_key}/"
-        alternates = (
-            f'    <xhtml:link rel="alternate" hreflang="en" href="{en_url}" />\n'
-            f'    <xhtml:link rel="alternate" hreflang="vi" href="{vi_url}" />\n'
-            f'    <xhtml:link rel="alternate" hreflang="x-default" href="{en_url}" />'
-        )
-        xml_items.append(
-            f"  <url>\n"
-            f"    <loc>{en_url}</loc>\n"
-            f"{alternates}\n"
-            f"    <changefreq>weekly</changefreq>\n"
-            f"    <priority>1.0</priority>\n"
-            f"  </url>"
-        )
-        xml_items.append(
-            f"  <url>\n"
-            f"    <loc>{vi_url}</loc>\n"
-            f"{alternates}\n"
-            f"    <changefreq>weekly</changefreq>\n"
-            f"    <priority>0.8</priority>\n"
-            f"  </url>"
-        )
-
-    xml = (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n'
-        '        xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
-        + "\n".join(xml_items)
-        + "\n</urlset>"
-    )
-    return HttpResponse(xml, content_type="application/xml")
+    return sitemap_response(request, SITE_KEYS)

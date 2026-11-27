@@ -1,5 +1,7 @@
 from datetime import timedelta
 
+from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied
 
@@ -37,11 +39,14 @@ class ToolService:
 
 class CommentService:
     @staticmethod
+    @transaction.atomic
     def add_comment(tool: Tool, user, content: str) -> ToolComment:
         content = (content or "").strip()
         if not content:
             raise ValueError("Nội dung bình luận không được để trống.")
 
+        # Serialize submissions by the same user across the API and web form.
+        get_user_model().objects.select_for_update().only("pk").get(pk=user.pk)
         cooldown_start = timezone.now() - timedelta(seconds=COMMENT_COOLDOWN_SECONDS)
         if ToolComment.objects.filter(
             user=user,

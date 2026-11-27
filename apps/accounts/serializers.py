@@ -6,6 +6,14 @@ from rest_framework import serializers
 from .models import Gender, UserProfile
 
 
+class DisplayNameValidationMixin:
+    def validate_display_name(self, value):
+        value = value.strip()
+        if len(value) < 3:
+            raise serializers.ValidationError("Tên hiển thị cần ít nhất 3 ký tự.")
+        return value
+
+
 class UserSerializer(serializers.ModelSerializer):
     avatar_url = serializers.SerializerMethodField()
     bio = serializers.SerializerMethodField()
@@ -42,19 +50,13 @@ class UserSerializer(serializers.ModelSerializer):
         return profile.gender if profile else ''
 
 
-class ProfileUpdateSerializer(serializers.Serializer):
+class ProfileUpdateSerializer(DisplayNameValidationMixin, serializers.Serializer):
     """Cập nhật thông tin cá nhân (lưu vào DB)."""
     display_name = serializers.CharField(min_length=3, max_length=50, required=False)
     avatar_url = serializers.URLField(required=False, allow_blank=True)
     bio = serializers.CharField(max_length=500, required=False, allow_blank=True)
     date_of_birth = serializers.DateField(required=False, allow_null=True)
     gender = serializers.ChoiceField(choices=Gender.choices, required=False, allow_blank=True)
-
-    def validate_display_name(self, value):
-        value = value.strip()
-        if len(value) < 3:
-            raise serializers.ValidationError("Tên hiển thị cần ít nhất 3 ký tự.")
-        return value
 
     def validate_avatar_url(self, value):
         if value and not value.startswith(("http://", "https://")):
@@ -74,7 +76,7 @@ class ProfileUpdateSerializer(serializers.Serializer):
         return profile
 
 
-class RegisterSerializer(serializers.ModelSerializer):
+class RegisterSerializer(DisplayNameValidationMixin, serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=6)
     password_confirm = serializers.CharField(write_only=True, min_length=6)
     display_name = serializers.CharField(min_length=3, max_length=50)
@@ -94,12 +96,6 @@ class RegisterSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("Ngày sinh không thể ở tương lai.")
         if value.year < today.year - 120:
             raise serializers.ValidationError("Ngày sinh không hợp lệ.")
-        return value
-
-    def validate_display_name(self, value):
-        value = value.strip()
-        if len(value) < 3:
-            raise serializers.ValidationError("Tên hiển thị cần ít nhất 3 ký tự.")
         return value
 
     def validate(self, attrs):

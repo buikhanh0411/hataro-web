@@ -3,7 +3,7 @@ from allauth.socialaccount.models import SocialAccount
 from django.contrib.auth.models import User
 from django.test import TestCase
 
-from apps.accounts.views import _sync_social_profile
+from apps.accounts.social_profiles import sync_social_profile
 
 
 class SocialProfileSyncTests(TestCase):
@@ -27,7 +27,7 @@ class SocialProfileSyncTests(TestCase):
                 "picture": "https://example.com/pic.jpg",
             },
         )
-        _sync_social_profile(user)
+        sync_social_profile(user)
         user.refresh_from_db()
         self.assertEqual(user.first_name, "Nam")
         self.assertEqual(user.last_name, "Nguyen")
@@ -46,7 +46,7 @@ class SocialProfileSyncTests(TestCase):
                 "bio": "Dev",
             },
         )
-        _sync_social_profile(user)
+        sync_social_profile(user)
         user.refresh_from_db()
         self.assertEqual(user.first_name, "Tran")
         self.assertEqual(user.last_name, "Van B")
@@ -59,7 +59,7 @@ class SocialProfileSyncTests(TestCase):
             username="keep", first_name="Old", last_name="Name", password="x"
         )
         self._make_account(user, {"name": "New Name", "picture": "https://x.com/a.png"})
-        _sync_social_profile(user)
+        sync_social_profile(user)
         user.refresh_from_db()
         self.assertEqual(user.first_name, "Old")
         self.assertEqual(user.last_name, "Name")

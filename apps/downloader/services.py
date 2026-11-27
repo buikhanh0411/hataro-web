@@ -162,6 +162,12 @@ class QualityGate:
     """
 
     @staticmethod
+    def exceeds_video_cap(height: int, max_height: int) -> bool:
+        if height <= 0:
+            return max_height < QuotaService.VIP_MAX_HEIGHT
+        return height > max_height
+
+    @staticmethod
     def mark(formats: list[dict], quota: DownloadQuota) -> list[dict]:
         reason = "login" if quota.max_height == QuotaService.GUEST_MAX_HEIGHT else "vip"
         marked: list[dict] = []
@@ -169,12 +175,7 @@ class QualityGate:
             entry = dict(fmt)
             height = entry.get("height") or 0
             is_audio = "bitrate" in entry and not entry.get("height")
-            if is_audio:
-                locked = False
-            elif height <= 0:
-                locked = quota.max_height < QuotaService.VIP_MAX_HEIGHT
-            else:
-                locked = height > quota.max_height
+            locked = not is_audio and QualityGate.exceeds_video_cap(height, quota.max_height)
             entry["locked"] = locked
             entry["unlock_reason"] = reason if locked else ""
             marked.append(entry)

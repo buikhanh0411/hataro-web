@@ -62,6 +62,19 @@ class ToolCommentAPITests(APITestCase):
         self.assertEqual(second.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(ToolComment.objects.filter(tool=self.p1).count(), 1)
 
+    def test_web_form_shares_cooldown_with_api(self):
+        self.client.force_login(self.user)
+        detail = f"/tools/{self.p1.slug}/"
+        first = self.client.post(detail, {"content": "First comment"})
+        self.assertRedirects(first, detail + "?tab=comments")
+        self.client.force_authenticate(user=self.user)
+        api = self.client.post(self.comment_url, {"content": "Too soon"}, format="json")
+        self.assertEqual(api.status_code, 400)
+        web = self.client.post(detail, {"content": "Try again"})
+        self.assertContains(web, "10 giây")
+        self.assertContains(web, "Try again")
+        self.assertEqual(ToolComment.objects.filter(user=self.user).count(), 1)
+
     def test_delete_comment_by_owner(self):
         self.client.force_authenticate(user=self.user)
         created = self.client.post(self.comment_url, {"content": "Sẽ xoá."}, format="json")

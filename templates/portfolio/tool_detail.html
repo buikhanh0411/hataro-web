@@ -123,7 +123,8 @@
         {% if user.is_authenticated %}
         <form method="post" class="comment-form" style="margin-bottom: 1.5rem;">
             {% csrf_token %}
-            <textarea name="content" placeholder="Write a comment..." required></textarea>
+            {% if comment_error %}<p role="alert">{{ comment_error }}</p>{% endif %}
+            <textarea name="content" placeholder="Write a comment..." required>{{ comment_body }}</textarea>
             <div style="margin-top: 0.5rem;">
                 <button type="submit" class="btn btn--primary">Post Comment</button>
             </div>

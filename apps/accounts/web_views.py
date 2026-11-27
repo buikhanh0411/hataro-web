@@ -12,7 +12,7 @@ from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.template.loader import render_to_string
 from django.urls import reverse
 
-from apps.accounts.views import _sync_social_profile
+from apps.accounts.social_profiles import sync_social_profile
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -220,7 +220,7 @@ def google_callback_view(request: HttpRequest) -> HttpResponse:
             extra_data=userinfo,
         )
 
-    _sync_social_profile(user)
+    sync_social_profile(user)
     login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     return HttpResponseRedirect(next_url)
 

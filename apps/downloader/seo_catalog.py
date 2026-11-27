@@ -87,6 +87,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                     "q": "Why does high-resolution 1080p/4K sometimes separate video and audio?",
                     "a": "YouTube stores 1080p+ streams as adaptive streams. Y2Mate lists both ready-to-play progressive MP4 streams (with audio) and high-bitrate streams.",
                 },
+                {
+                    "q": "How do I download a YouTube video from a youtu.be link?",
+                    "a": "Copy the short link from Share on YouTube, paste it above and choose one of the available video formats.",
+                },
+                {
+                    "q": "Which YouTube download quality should I choose for my phone?",
+                    "a": "Choose 720p for a smaller file or 1080p for more detail if available. Check the resolution and file size in the results before downloading.",
+                },
+                {
+                    "q": "How can I save just the audio from a YouTube lecture?",
+                    "a": "Paste the lecture’s video link and open the audio options. Choose an available audio format to listen offline without storing the video.",
+                },
             ],
             "seo_article_title": "The Best Free Online YouTube to MP4 & MP3 Converter",
             "seo_article_body": (
@@ -177,6 +189,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "q": "Làm sao để tải nhạc YouTube về điện thoại iPhone/Android?",
                     "a": "Sau khi dán link, bạn kéo xuống bảng Âm thanh (Audio) và bấm nút Tải về ở dòng M4A/MP3.",
+                },
+                {
+                    "q": "Cách tải video YouTube từ link rút gọn youtu.be?",
+                    "a": "Trên YouTube, chọn Chia sẻ rồi sao chép đường liên kết. Dán link vào ô phía trên và chọn định dạng video muốn lưu.",
+                },
+                {
+                    "q": "Nên tải video YouTube 720p hay 1080p về điện thoại?",
+                    "a": "Chọn 720p nếu muốn tiết kiệm dung lượng. Khi nguồn có bản 1080p, bạn có thể chọn độ nét cao hơn để đọc chữ nhỏ trong video.",
+                },
+                {
+                    "q": "Làm sao tải riêng âm thanh của bài giảng YouTube?",
+                    "a": "Dán link bài giảng rồi xem các lựa chọn âm thanh. Chọn định dạng có sẵn để nghe ngoại tuyến và tiết kiệm dung lượng so với lưu cả video.",
                 },
             ],
             "seo_article_title": "Giải Pháp Tải Video YouTube & Chuyển Đổi MP3 Tốc Độ Cao",
@@ -275,6 +299,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                     "q": "Is SnapTik free to download unlimited TikTok videos?",
                     "a": "Yes, SnapTik is completely free and requires no login or account.",
                 },
+                {
+                    "q": "How do I save the audio from a TikTok video?",
+                    "a": "Copy the video link from the Share menu, paste it above and check the audio options. Select an audio file if one is available for that clip.",
+                },
+                {
+                    "q": "Where can I find a downloaded TikTok video on Android?",
+                    "a": "Open Downloads in your browser or the Downloads folder in your Files app. Look for the video filename shown by your browser.",
+                },
+                {
+                    "q": "How do I download a TikTok video on a laptop?",
+                    "a": "Open the individual video in your browser, copy its address and paste it above. Choose an available video format and save the file to your computer.",
+                },
             ],
             "seo_article_title": "Fastest TikTok No-Watermark Video Saver (SnapTik & SSSTik Alternative)",
             "seo_article_body": (
@@ -355,6 +391,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "q": "Sử dụng SnapTik có giới hạn số lần tải không?",
                     "a": "Không giới hạn, hoàn toàn miễn phí và không cần đăng nhập tài khoản.",
+                },
+                {
+                    "q": "Làm sao tải riêng nhạc nền từ video TikTok?",
+                    "a": "Chọn Chia sẻ trên video, sao chép liên kết rồi dán vào SnapTik. Xem mục âm thanh để chọn tệp nếu clip có bản âm thanh riêng.",
+                },
+                {
+                    "q": "Video TikTok tải về trên Android nằm ở đâu?",
+                    "a": "Mở mục Tệp đã tải xuống trong trình duyệt hoặc thư mục Download trong ứng dụng quản lý tệp. Tìm theo tên video vừa lưu.",
+                },
+                {
+                    "q": "Cách tải video TikTok về máy tính bằng đường link?",
+                    "a": "Mở video cụ thể trên trình duyệt, sao chép địa chỉ và dán vào ô phía trên. Chọn định dạng video có sẵn rồi lưu tệp về máy.",
                 },
             ],
             "seo_article_title": "Công Cụ Tải Video TikTok Không Dính Hình Mờ Tốt Nhất",
@@ -441,6 +489,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "q": "Is SnapSound free for downloading long DJ sets?",
                     "a": "Yes, you can extract and download both short tracks and multi-hour DJ mixes for free.",
+                },
+                {
+                    "q": "How do I save a SoundCloud podcast episode for offline listening?",
+                    "a": "Open the individual episode on SoundCloud and copy its share link. Paste it above and select an available audio download.",
+                },
+                {
+                    "q": "Where do SoundCloud downloads go on iPhone?",
+                    "a": "In Safari, open the downloads list and select the file. You can also find it in the download location configured for Safari in the Files app.",
+                },
+                {
+                    "q": "Which bitrate should I choose for a SoundCloud DJ mix?",
+                    "a": "For a long mix, a lower bitrate usually takes less storage. Compare the available audio options for the track and pick one that fits your device.",
                 },
             ],
             "seo_article_title": "The Ultimate SoundCloud to MP3 Converter Online (SCloud & KlickAud Alternative)",
@@ -531,6 +591,18 @@ SEO_CATALOG: dict[str, dict[str, dict[str, Any]]] = {
                 {
                     "q": "Tôi có cần tạo tài khoản để tải nhạc không?",
                     "a": "Không cần, bạn có thể tải không giới hạn hoàn toàn miễn phí.",
+                },
+                {
+                    "q": "Cách tải một tập podcast SoundCloud để nghe ngoại tuyến?",
+                    "a": "Mở đúng tập podcast trên SoundCloud, chọn Chia sẻ và sao chép liên kết. Dán link vào SnapSound rồi chọn bản âm thanh có sẵn.",
+                },
+                {
+                    "q": "Nhạc SoundCloud tải về trên iPhone nằm ở đâu?",
+                    "a": "Trong Safari, mở danh sách tải xuống và chạm vào tên tệp. Bạn cũng có thể mở ứng dụng Tệp và tìm trong thư mục tải xuống đã chọn cho Safari.",
+                },
+                {
+                    "q": "Nên chọn bitrate nào khi tải bản DJ mix dài từ SoundCloud?",
+                    "a": "Với cùng định dạng và thời lượng, bitrate thấp thường tạo tệp nhỏ hơn. Xem các mức có sẵn cho bản mix và chọn theo dung lượng còn trống trên máy.",
                 },
             ],
             "seo_article_title": "Trình Tải Nhạc SoundCloud MP3 Tốc Độ Cao",

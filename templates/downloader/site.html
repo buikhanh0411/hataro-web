@@ -275,28 +275,11 @@
             padding: 2rem 2.5rem; width: 380px; max-width: 90vw; text-align: center;
         }
         .dl-modal h3 { font-size: 1rem; margin-bottom: 1rem; }
-        .dl-progress-bar {
-            width: 100%; height: 6px; background: var(--surface-2);
-            border: 1px solid var(--border); overflow: hidden; margin-bottom: .75rem;
-        }
-        .dl-progress-fill {
-            height: 100%; width: 0%; background: var(--accent);
-            transition: width .3s ease;
-        }
+        .dl-modal progress { width: 100%; accent-color: var(--accent); }
+        .dl-modal button, .dl-modal a { margin-top: .75rem; }
         .dl-progress-text { font-size: .75rem; color: var(--text-muted); margin-bottom: .5rem; }
-        .dl-status { font-size: .8rem; color: var(--text); margin-bottom: .25rem; }
-        .dl-hint { font-size: .7rem; color: var(--text-muted); margin-top: .75rem; }
 
-        /* Toast notification */
-        .dl-toast {
-            position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 10000;
-            background: var(--accent); color: #fff; padding: .6rem 1.2rem;
-            font-family: var(--font); font-size: .8rem; font-weight: 600;
-            letter-spacing: .03em; border-radius: 4px;
-            transform: translateY(120%); opacity: 0;
-            transition: transform .3s ease, opacity .3s ease;
-        }
-        .dl-toast.show { transform: translateY(0); opacity: 1; }
+
 
         /* Content Sections */
         .content-section {
@@ -837,26 +820,16 @@
 
     <!-- Download progress overlay -->
     <div class="dl-overlay" id="dlOverlay">
-        <div class="dl-modal">
-            <h3 id="dlTitle">
-                <span data-lang="en">Preparing download…</span>
-                <span data-lang="vi">Đang chuẩn bị tải xuống…</span>
-            </h3>
-            <div class="dl-status" id="dlStatus">
-                <span data-lang="en">Connecting to server…</span>
-                <span data-lang="vi">Đang kết nối máy chủ…</span>
-            </div>
-            <div class="dl-progress-bar"><div class="dl-progress-fill" id="dlFill"></div></div>
-            <div class="dl-progress-text" id="dlPercent">0%</div>
-            <div class="dl-hint">
-                <span data-lang="en">Please do not close this page</span>
-                <span data-lang="vi">Vui lòng không đóng trang này</span>
-            </div>
+        <div class="dl-modal" role="dialog" aria-modal="true" aria-labelledby="dlStatus">
+            <h3 id="dlStatus" aria-live="polite"></h3>
+            <progress id="dlProgress" aria-labelledby="dlStatus"></progress>
+            <div class="dl-progress-text" id="dlAmount"></div>
+            <a id="dlSave" hidden>
+                <span data-lang="en">Save file</span><span data-lang="vi">Lưu tệp</span>
+            </a>
+            <button type="button" id="dlAction"></button>
         </div>
     </div>
-
-    <!-- Toast -->
-    <div class="dl-toast" id="dlToast"></div>
 
     <script>
     (function() {
@@ -895,128 +868,122 @@
         });
 
         /* ── Download progress ── */
-        var overlay = document.getElementById('dlOverlay');
-        var fill    = document.getElementById('dlFill');
-        var pct     = document.getElementById('dlPercent');
-        var statusEl= document.getElementById('dlStatus');
-        var titleEl = document.getElementById('dlTitle');
-        var toast   = document.getElementById('dlToast');
-        var downloading = false;
+        const overlay = document.getElementById('dlOverlay');
+        const progress = document.getElementById('dlProgress');
+        const amount = document.getElementById('dlAmount');
+        const status = document.getElementById('dlStatus');
+        const action = document.getElementById('dlAction');
+        const save = document.getElementById('dlSave');
+        let active = null;
+        let trigger = null;
 
-        var stepsMap = {
-            en: ['Connecting to server…','Fetching media data…','Processing video…','Merging audio…','Finalizing…'],
-            vi: ['Đang kết nối máy chủ…','Đang tải dữ liệu…','Đang xử lý video…','Đang ghép âm thanh…','Đang hoàn tất…']
-        };
-        var i18n = {
-            en: {
-                preparing:  'Preparing download…',
-                starting:   'Download starting!',
-                toastStart: '⬇ Download started…',
-                toastDone:  '✅ File is downloading!',
-                dlStatus:   'Downloading…'
-            },
-            vi: {
-                preparing:  'Đang chuẩn bị tải xuống…',
-                starting:   'Tải xuống đang bắt đầu!',
-                toastStart: '⬇ Bắt đầu tải xuống…',
-                toastDone:  '✅ File đang được tải xuống!',
-                dlStatus:   'Đang tải xuống…'
+        function label(en, vi) {
+            return getLang() === 'vi' ? vi : en;
+        }
+
+        function downloadName(header) {
+            const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
+            if (encoded) {
+                try { return decodeURIComponent(encoded[1]); } catch (_) {}
             }
-        };
+            const plain = /filename="([^"]+)"/i.exec(header);
+            return plain ? plain[1] : 'download';
+        }
 
-        // Block reload / tab close while downloading
-        window.addEventListener('beforeunload', function(e) {
-            if (!downloading) return;
-            e.preventDefault();
-            e.returnValue = '';
+        function closeDialog() {
+            overlay.classList.remove('active');
+            if (trigger) trigger.focus();
+        }
+
+        action.addEventListener('click', function() {
+            if (active) {
+                active.abort();
+                active = null;
+            }
+            closeDialog();
         });
 
-        function showToast(msg, ms) {
-            toast.textContent = msg;
-            toast.classList.add('show');
-            setTimeout(function() { toast.classList.remove('show'); }, ms || 4000);
-        }
+        window.addEventListener('beforeunload', function(event) {
+            if (active) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
 
-        function setStatusText(el, enText, viText) {
-            // Clear and set dual-lang spans
-            el.innerHTML = '<span data-lang="en">' + enText + '</span>'
-                         + '<span data-lang="vi">' + viText + '</span>';
-        }
-
-        function fakeProgress() {
-            var progress = 0;
-            var step = 0;
-            var lang = getLang();
-            var steps = stepsMap[lang] || stepsMap.en;
-            var iv = setInterval(function() {
-                lang = getLang();
-                steps = stepsMap[lang] || stepsMap.en;
-                if (progress < 30)       progress += Math.random() * 8 + 3;
-                else if (progress < 60)  progress += Math.random() * 5 + 1;
-                else if (progress < 85)  progress += Math.random() * 2 + 0.5;
-                else if (progress < 95)  progress += Math.random() * 0.8;
-
-                if (progress > 95) progress = 95;
-
-                fill.style.width = progress + '%';
-                pct.textContent  = Math.floor(progress) + '%';
-
-                var newStep = Math.min(Math.floor(progress / 20), steps.length - 1);
-                if (newStep !== step) {
-                    step = newStep;
-                    setStatusText(statusEl, stepsMap.en[step], stepsMap.vi[step]);
-                }
-            }, 400);
-            return iv;
-        }
-
-        // Intercept all download links
-        document.addEventListener('click', function(e) {
-            var link = e.target.closest('.dl-link');
-            if (!link) return;
-            e.preventDefault();
-
-            var url = link.getAttribute('href');
-            var lang = getLang();
-            var t = i18n[lang] || i18n.en;
-
-            downloading = true;
-
-            // Show overlay
+        document.addEventListener('click', function(event) {
+            const link = event.target.closest('.dl-link');
+            if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            if (active) return;
+            trigger = link;
+            if (save.href) {
+                URL.revokeObjectURL(save.href);
+                save.removeAttribute('href');
+            }
+            save.hidden = true;
+            progress.hidden = false;
+            progress.removeAttribute('value');
+            amount.textContent = '';
+            status.textContent = label('Waiting for the file…', 'Đang chờ máy chủ gửi tệp…');
+            action.textContent = label('Cancel', 'Hủy');
             overlay.classList.add('active');
-            fill.style.width = '0%';
-            pct.textContent = '0%';
-            setStatusText(statusEl, stepsMap.en[0], stepsMap.vi[0]);
-            setStatusText(titleEl, i18n.en.preparing, i18n.vi.preparing);
+            action.focus();
 
-            showToast(t.toastStart, 3000);
+            const request = new XMLHttpRequest();
+            active = request;
+            request.open('GET', link.href);
+            request.responseType = 'blob';
 
-            var iv = fakeProgress();
+            function fail(message) {
+                active = null;
+                progress.hidden = true;
+                amount.textContent = '';
+                status.textContent = message;
+                action.textContent = label('Close', 'Đóng');
+            }
 
-            var delay = 3000 + Math.random() * 3000;
-            setTimeout(function() {
-                clearInterval(iv);
-
-                fill.style.width = '100%';
-                pct.textContent = '100%';
-                setStatusText(statusEl, i18n.en.dlStatus, i18n.vi.dlStatus);
-                setStatusText(titleEl, i18n.en.starting, i18n.vi.starting);
-
-                lang = getLang();
-                t = i18n[lang] || i18n.en;
-                showToast(t.toastDone, 5000);
-
-                var iframe = document.createElement('iframe');
-                iframe.style.display = 'none';
-                iframe.src = url;
-                document.body.appendChild(iframe);
-
-                setTimeout(function() {
-                    overlay.classList.remove('active');
-                    downloading = false;
-                    setTimeout(function() { iframe.remove(); }, 60000);
-                }, 2000);
-            }, delay);
+            request.onprogress = function(event) {
+                if (request.status !== 200) return;
+                status.textContent = label('Receiving file…', 'Đang nhận tệp…');
+                const bytes = event.loaded.toLocaleString(getLang()) + ' B';
+                if (event.lengthComputable && event.total > 0 &&
+                    (!request.getResponseHeader('Content-Encoding') ||
+                     request.getResponseHeader('Content-Encoding') === 'identity')) {
+                    progress.max = event.total;
+                    progress.value = event.loaded;
+                    amount.textContent = Math.floor(100 * event.loaded / event.total) + '% · ' + bytes;
+                } else {
+                    amount.textContent = bytes;
+                }
+            };
+            request.onload = async function() {
+                const disposition = request.getResponseHeader('Content-Disposition') || '';
+                if (request.status !== 200 || !/^attachment\b/i.test(disposition) || !request.response.size) {
+                    let message = label('Download failed', 'Tải tệp thất bại') + ' (HTTP ' + request.status + ')';
+                    if (/text\/html/i.test(request.response.type)) {
+                        const html = await request.response.slice(0, 131072).text();
+                        const notice = new DOMParser().parseFromString(html, 'text/html').querySelector('.error-msg');
+                        if (notice) message = notice.textContent.trim();
+                    }
+                    if (active === request) fail(message);
+                    return;
+                }
+                active = null;
+                progress.max = 1;
+                progress.value = 1;
+                amount.textContent = '100% · ' + request.response.size.toLocaleString(getLang()) + ' B';
+                status.textContent = label('File received', 'Đã nhận đủ tệp');
+                action.textContent = label('Close', 'Đóng');
+                save.href = URL.createObjectURL(request.response);
+                save.download = downloadName(disposition);
+                save.hidden = false;
+                save.click();
+            };
+            request.onerror = function() {
+                fail(label('Transfer interrupted. Please retry.', 'Tải bị gián đoạn. Vui lòng thử lại.'));
+            };
+            request.onabort = function() { active = null; };
+            request.send();
         });
     })();
     </script>

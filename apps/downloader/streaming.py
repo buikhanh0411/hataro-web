@@ -75,7 +75,7 @@ def attachment_response(response, filename: str) -> StreamingHttpResponse:
     )
     stream["Content-Disposition"] = content_disposition(filename)
     content_length = response.headers.get("Content-Length")
-    if content_length:
+    if content_length and response.headers.get("Content-Encoding", "identity").lower() == "identity":
         stream["Content-Length"] = content_length
     return stream
 
@@ -232,3 +232,5 @@ def _ffmpeg_chunks(process: subprocess.Popen):
                 process.returncode,
                 stderr_tail.decode(errors="replace").strip()[:200],
             )
+    if process.returncode:
+        raise DownloaderError("Media merge interrupted before the file was complete.")

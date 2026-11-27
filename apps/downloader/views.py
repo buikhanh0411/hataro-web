@@ -1,5 +1,6 @@
 """Server-rendered downloader pages and download endpoints."""
 import json
+import re
 from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
@@ -248,7 +249,7 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
                     max_items=None if quota.unlimited_playlist else FREE_PLAYLIST_LIMIT,
                 )
             else:
-                media = YtDlpService.extract_media(submitted_url, site_key)
+                media = YtDlpService.preview_media(submitted_url, site_key)
                 media["video_formats"] = QualityGate.mark(media["video_formats"], quota)
         except DownloaderError as exc:
             error_message = str(exc)
@@ -267,6 +268,17 @@ def downloader_site_view(request: HttpRequest, site_key: str = "", lang: str = "
 
 
 def downloader_download_view(request: HttpRequest, site_key: str = ""):
+    response = _download_response(request, site_key)
+    token = request.GET.get("download_token", "")
+    if response.streaming and re.fullmatch(r"[0-9a-f]{32}", token):
+        # The page can observe receipt of the attachment headers on a native download.
+        response.set_cookie(f"dl_started_{token}", "1", max_age=120, samesite="Lax",
+                            secure=request.is_secure())
+        response["Cache-Control"] = "private, no-store"
+    return response
+
+
+def _download_response(request: HttpRequest, site_key: str):
     """Proxy one resolved media stream to the client, gated by the tier quota.
 
     The upstream URL never reaches the browser, so the quality gate is enforced

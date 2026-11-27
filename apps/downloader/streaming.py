@@ -8,7 +8,7 @@ import logging
 import re
 import shutil
 import subprocess
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 from django.http import StreamingHttpResponse
@@ -18,7 +18,7 @@ from apps.downloader.services import DownloaderError
 logger = logging.getLogger(__name__)
 
 #: Bytes read per ``iter_content`` call.
-CHUNK_SIZE = 1024 * 1024
+CHUNK_SIZE = 64 * 1024
 #: ``(connect, read)`` timeout in seconds.
 TIMEOUT = (10, 60)
 
@@ -45,6 +45,19 @@ def upstream_body(stream_url: str, referer: str = ""):
         "Accept-Encoding": "identity",
         **({"Referer": referer} if referer else {}),
     }
+    if (urlsplit(stream_url).hostname or "").endswith(".googlevideo.com"):
+        headers["Range"] = f"bytes=0-{YOUTUBE_RANGE_SIZE - 1}"
+        response = _open_media(stream_url, headers)
+        if response.status_code == 206:
+            return _YoutubeRanges(stream_url, headers, response)
+        return response
+    return _open_media(stream_url, headers)
+
+
+YOUTUBE_RANGE_SIZE = 4 * 1024 * 1024
+
+
+def _open_media(stream_url, headers):
     try:
         response = requests.get(
             stream_url, headers=headers, stream=True, timeout=TIMEOUT
@@ -60,6 +73,51 @@ def upstream_body(stream_url: str, referer: str = ""):
             f"Could not fetch the media file (HTTP {response.status_code})."
         )
     return response
+
+
+class _YoutubeRanges:
+    """Expose consecutive CDN byte ranges as one attachment to the browser."""
+
+    def __init__(self, url, headers, first):
+        self.url = url
+        self.request_headers = headers
+        self.current = first
+        self.end, self.total = self._bounds(0, YOUTUBE_RANGE_SIZE - 1)
+        self.headers = first.headers.copy()
+        self.headers["Content-Length"] = str(self.total)
+
+    def _bounds(self, start, limit):
+        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", self.current.headers.get("Content-Range", ""))
+        if match and self.current.status_code == 206:
+            first, last, total = map(int, match.groups())
+            if (first == start and start <= last <= limit and last < total
+                    and self.current.headers.get("Content-Encoding", "identity").lower() == "identity"):
+                return last, total
+        self.close()
+        raise DownloaderError("Invalid byte range from the media server.")
+
+    def iter_content(self, chunk_size):
+        offset = 0
+        while True:
+            for chunk in self.current.iter_content(chunk_size):
+                offset += len(chunk)
+                if offset > self.end + 1:
+                    raise DownloaderError("Media range longer than requested.")
+                yield chunk
+            if offset != self.end + 1:
+                raise DownloaderError("Media range ended early.")
+            if offset == self.total:
+                return
+            self.close()
+            limit = min(offset + YOUTUBE_RANGE_SIZE, self.total) - 1
+            headers = {**self.request_headers, "Range": f"bytes={offset}-{limit}"}
+            self.current = _open_media(self.url, headers)
+            self.end, total = self._bounds(offset, limit)
+            if total != self.total:
+                raise DownloaderError("Media size changed during download.")
+
+    def close(self):
+        self.current.close()
 
 
 def attachment_response(response, filename: str) -> StreamingHttpResponse:
@@ -210,7 +268,7 @@ def _ffmpeg_chunks(process: subprocess.Popen):
     """Yield chunks from ffmpeg stdout, ensuring the process is cleaned up."""
     try:
         while True:
-            chunk = process.stdout.read(CHUNK_SIZE)
+            chunk = process.stdout.read1(CHUNK_SIZE)
             if not chunk:
                 break
             yield chunk

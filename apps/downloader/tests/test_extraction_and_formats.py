@@ -294,6 +294,15 @@ class ResolveDownloadStreamTests(TestCase):
         }
 
     @patch("apps.downloader.services.YtDlpService.extract_media")
+    def test_download_reuses_preview_formats_before_expiry(self, extract):
+        url = "https://www.youtube.com/watch?v=preview-cache"
+        extract.return_value = self._media()
+        YtDlpService.preview_media(url, "y2mate")
+        result = YtDlpService.resolve_download_stream(url, "y2mate", "22")
+        self.assertEqual(result["height"], 720)
+        extract.assert_called_once_with(url, "y2mate")
+
+    @patch("apps.downloader.services.YtDlpService.extract_media")
     def test_returns_height_quality_and_safe_filename(self, mock_extract):
         mock_extract.return_value = self._media()
 

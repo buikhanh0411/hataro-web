@@ -12,6 +12,24 @@ from apps.downloader.services import DownloaderError
 class StreamingTransportTests(TestCase):
     """The transport owns upstream fetch + relay; it must never leak a socket."""
 
+    @patch("apps.downloader.streaming.YOUTUBE_RANGE_SIZE", 4)
+    @patch("apps.downloader.streaming.requests.get")
+    def test_youtube_ranges_stream_one_complete_attachment(self, get):
+        first, second = MagicMock(), MagicMock()
+        for part, bounds, payload in ((first, "0-3", b"abcd"), (second, "4-5", b"ef")):
+            part.status_code = 206
+            part.headers = {"Content-Range": f"bytes {bounds}/6", "Content-Length": str(len(payload))}
+            part.iter_content.return_value = [payload]
+        get.side_effect = [first, second]
+        upstream = streaming.upstream_body("https://media.googlevideo.com/v")
+        response = streaming.attachment_response(upstream, "audio.m4a")
+        self.assertEqual(response["Content-Length"], "6")
+        self.assertEqual(b"".join(response.streaming_content), b"abcdef")
+        self.assertEqual([call.kwargs["headers"]["Range"] for call in get.call_args_list],
+                         ["bytes=0-3", "bytes=4-5"])
+        first.close.assert_called_once()
+        second.close.assert_called_once()
+
     @patch("apps.downloader.streaming.requests.get")
     def test_non_2xx_raises_and_closes_the_upstream(self, mock_get):
         upstream = MagicMock()

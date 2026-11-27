@@ -275,9 +275,7 @@
             padding: 2rem 2.5rem; width: 380px; max-width: 90vw; text-align: center;
         }
         .dl-modal h3 { font-size: 1rem; margin-bottom: 1rem; }
-        .dl-modal progress { width: 100%; accent-color: var(--accent); }
-        .dl-modal button, .dl-modal a { margin-top: .75rem; }
-        .dl-progress-text { font-size: .75rem; color: var(--text-muted); margin-bottom: .5rem; }
+        .dl-modal button { margin-top: .75rem; }
 
 
 
@@ -821,13 +819,14 @@
     <!-- Download progress overlay -->
     <div class="dl-overlay" id="dlOverlay">
         <div class="dl-modal" role="dialog" aria-modal="true" aria-labelledby="dlStatus">
-            <h3 id="dlStatus" aria-live="polite"></h3>
-            <progress id="dlProgress" aria-labelledby="dlStatus"></progress>
-            <div class="dl-progress-text" id="dlAmount"></div>
-            <a id="dlSave" hidden>
-                <span data-lang="en">Save file</span><span data-lang="vi">Lưu tệp</span>
-            </a>
-            <button type="button" id="dlAction"></button>
+            <h3 id="dlStatus">
+                <span data-lang="en">Waiting for the download to start</span>
+                <span data-lang="vi">Đang chờ trình duyệt bắt đầu tải</span>
+            </h3>
+            <progress aria-labelledby="dlStatus"></progress>
+            <button type="button" id="dlAction">
+                <span data-lang="en">Hide</span><span data-lang="vi">Ẩn</span>
+            </button>
         </div>
     </div>
 
@@ -867,123 +866,45 @@
             });
         });
 
-        /* ── Download progress ── */
+        // The browser owns the transfer and displays its byte progress.
         const overlay = document.getElementById('dlOverlay');
-        const progress = document.getElementById('dlProgress');
-        const amount = document.getElementById('dlAmount');
-        const status = document.getElementById('dlStatus');
         const action = document.getElementById('dlAction');
-        const save = document.getElementById('dlSave');
-        let active = null;
         let trigger = null;
-
-        function label(en, vi) {
-            return getLang() === 'vi' ? vi : en;
-        }
-
-        function downloadName(header) {
-            const encoded = /filename\*=UTF-8''([^;]+)/i.exec(header);
-            if (encoded) {
-                try { return decodeURIComponent(encoded[1]); } catch (_) {}
-            }
-            const plain = /filename="([^"]+)"/i.exec(header);
-            return plain ? plain[1] : 'download';
-        }
-
-        function closeDialog() {
-            overlay.classList.remove('active');
-            if (trigger) trigger.focus();
-        }
-
-        action.addEventListener('click', function() {
-            if (active) {
-                active.abort();
-                active = null;
-            }
-            closeDialog();
-        });
-
-        window.addEventListener('beforeunload', function(event) {
-            if (active) {
-                event.preventDefault();
-                event.returnValue = '';
-            }
-        });
+        let poll;
 
         document.addEventListener('click', function(event) {
             const link = event.target.closest('.dl-link');
-            if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            if (!link || event.defaultPrevented || event.ctrlKey || event.metaKey ||
+                event.shiftKey || event.altKey || event.button !== 0) return;
             event.preventDefault();
-            if (active) return;
+            if (trigger) return;
+            const token = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                byte => byte.toString(16).padStart(2, '0')).join('');
+            const cookie = 'dl_started_' + token;
+            const target = new URL(link.href);
+            target.searchParams.set('download_token', token);
             trigger = link;
-            if (save.href) {
-                URL.revokeObjectURL(save.href);
-                save.removeAttribute('href');
-            }
-            save.hidden = true;
-            progress.hidden = false;
-            progress.removeAttribute('value');
-            amount.textContent = '';
-            status.textContent = label('Waiting for the file…', 'Đang chờ máy chủ gửi tệp…');
-            action.textContent = label('Cancel', 'Hủy');
             overlay.classList.add('active');
             action.focus();
-
-            const request = new XMLHttpRequest();
-            active = request;
-            request.open('GET', link.href);
-            request.responseType = 'blob';
-
-            function fail(message) {
-                active = null;
-                progress.hidden = true;
-                amount.textContent = '';
-                status.textContent = message;
-                action.textContent = label('Close', 'Đóng');
-            }
-
-            request.onprogress = function(event) {
-                if (request.status !== 200) return;
-                status.textContent = label('Receiving file…', 'Đang nhận tệp…');
-                const bytes = event.loaded.toLocaleString(getLang()) + ' B';
-                if (event.lengthComputable && event.total > 0 &&
-                    (!request.getResponseHeader('Content-Encoding') ||
-                     request.getResponseHeader('Content-Encoding') === 'identity')) {
-                    progress.max = event.total;
-                    progress.value = event.loaded;
-                    amount.textContent = Math.floor(100 * event.loaded / event.total) + '% · ' + bytes;
-                } else {
-                    amount.textContent = bytes;
+            poll = window.setInterval(function() {
+                if (document.cookie.split(/;\s*/).includes(cookie + '=1')) {
+                    document.cookie = cookie + '=; Max-Age=0; Path=/; SameSite=Lax';
+                    closeDialog();
                 }
-            };
-            request.onload = async function() {
-                const disposition = request.getResponseHeader('Content-Disposition') || '';
-                if (request.status !== 200 || !/^attachment\b/i.test(disposition) || !request.response.size) {
-                    let message = label('Download failed', 'Tải tệp thất bại') + ' (HTTP ' + request.status + ')';
-                    if (/text\/html/i.test(request.response.type)) {
-                        const html = await request.response.slice(0, 131072).text();
-                        const notice = new DOMParser().parseFromString(html, 'text/html').querySelector('.error-msg');
-                        if (notice) message = notice.textContent.trim();
-                    }
-                    if (active === request) fail(message);
-                    return;
-                }
-                active = null;
-                progress.max = 1;
-                progress.value = 1;
-                amount.textContent = '100% · ' + request.response.size.toLocaleString(getLang()) + ' B';
-                status.textContent = label('File received', 'Đã nhận đủ tệp');
-                action.textContent = label('Close', 'Đóng');
-                save.href = URL.createObjectURL(request.response);
-                save.download = downloadName(disposition);
-                save.hidden = false;
-                save.click();
-            };
-            request.onerror = function() {
-                fail(label('Transfer interrupted. Please retry.', 'Tải bị gián đoạn. Vui lòng thử lại.'));
-            };
-            request.onabort = function() { active = null; };
-            request.send();
+            }, 200);
+            window.location.assign(target.href);
+        });
+
+        function closeDialog() {
+            window.clearInterval(poll);
+            overlay.classList.remove('active');
+            if (trigger) trigger.focus();
+            trigger = null;
+        }
+
+        action.addEventListener('click', closeDialog);
+        window.addEventListener('pageshow', function(event) {
+            if (event.persisted) closeDialog();
         });
     })();
     </script>

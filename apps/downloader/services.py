@@ -14,6 +14,7 @@ Open/Closed: adding a new platform = add entry to PLATFORM_DOMAINS +
 Dependency Inversion: YtDlpService delegates to URLValidator, FormatClassifier,
   MediaFormatter instead of doing everything inline.
 """
+import hashlib
 import re
 from datetime import datetime, time
 from datetime import timezone as dt_timezone
@@ -21,6 +22,7 @@ from typing import Any, NamedTuple
 from urllib.parse import parse_qs, urlparse
 
 import yt_dlp
+from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 
@@ -502,6 +504,18 @@ class YtDlpService:
             "audio_formats": audio_formats[:6],
         }
 
+    @staticmethod
+    def _preview_key(raw_url: str, site_key: str) -> str:
+        digest = hashlib.sha256(raw_url.encode()).hexdigest()
+        return f"download-preview:{site_key}:{digest}"
+
+    @classmethod
+    def preview_media(cls, raw_url: str, site_key: str) -> dict[str, Any]:
+        media = cls.extract_media(raw_url, site_key)
+        # Store the source formats before the view annotates them for this user's tier.
+        cache.set(cls._preview_key(raw_url, site_key), media, timeout=60)
+        return media
+
     @classmethod
     def resolve_download_stream(
         cls,
@@ -527,7 +541,9 @@ class YtDlpService:
         ``QualityLockedError`` — never a silent upgrade to a stream the caller is
         not entitled to.
         """
-        media = cls.extract_media(raw_url, site_key)
+        media = cache.get(cls._preview_key(raw_url, site_key)) if format_id else None
+        if media is None:
+            media = cls.extract_media(raw_url, site_key)
         videos = media["video_formats"]
         audios = media["audio_formats"]
         all_formats = videos + audios

@@ -34,8 +34,9 @@ class DownloadEndpointGateTests(TestCase):
     def test_guest_cannot_fetch_4k_by_editing_format_id(self, mock_resolve):
         mock_resolve.return_value = self._resolved(height=2160, quality="4K UHD")
 
-        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313"})
+        resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "313", "download_token": "a" * 32})
 
+        self.assertNotIn("dl_started_" + "a" * 32, resp.cookies)
         self.assertEqual(resp.status_code, 403)
         self.assertEqual(DownloadRecord.objects.count(), 0)
 
@@ -54,10 +55,11 @@ class DownloadEndpointGateTests(TestCase):
         mock_resolve.return_value = self._resolved(height=720, quality="720p HD")
 
         with self._open_ok():
-            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "22"})
+            resp = self.client.get("/y2mate/download/", {"url": self.URL, "format_id": "22", "download_token": "a" * 32})
             body = b"".join(resp.streaming_content)
 
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.cookies["dl_started_" + "a" * 32].value, "1")
         self.assertIn("attachment", resp["Content-Disposition"])
         self.assertIn("Awesome_Synthwave_Mix.mp4", resp["Content-Disposition"])
         self.assertEqual(body, b"data")
